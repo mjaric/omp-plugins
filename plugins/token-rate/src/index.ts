@@ -27,8 +27,8 @@ export default function tokenRate(pi: ExtensionAPI): void {
 
   pi.setLabel("Token Rate");
 
-  pi.on("message_start", async (_event, ctx) => {
-    if (!ctx.hasUI) return;
+  pi.on("message_start", async (event, ctx) => {
+    if (!ctx.hasUI || event.message?.role !== "assistant") return;
     state = createRateState(Date.now());
     lastWidgetUpdate = 0;
   });
@@ -61,11 +61,18 @@ export default function tokenRate(pi: ExtensionAPI): void {
     if (!ctx.hasUI || !state) return;
 
     const message = event.message;
-    const outputTokens =
-      message?.role === "assistant" ? message.usage.output : 0;
+    // v18 fires message_start/message_end for user messages too — only the
+    // assistant end carries provider usage and closes a tracked state.
+    if (message?.role !== "assistant") {
+      state = null;
+      return;
+    }
+
+    const outputTokens = message.usage.output;
 
     const result = finalizeRate(state, Date.now(), outputTokens);
     calibratedRatio = result.calibratedRatio;
+    state = null;
 
     if (result.rate !== null) {
       ctx.ui.setWidget("token-rate", [`tok/s: ${formatRate(result.rate)} ✓`], {

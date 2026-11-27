@@ -92,6 +92,19 @@ Before the first dispatch of a session, read:
 
 If neither has content, this protocol stands as-is.
 
+## Readiness mode
+
+`.forge.toml` decides what makes an issue dispatchable, and `forge_plan` already
+enforces it — never work around a held-back issue by writing acceptance to force
+promotion.
+
+- **spec-upfront** (no `ready_label`): a written `## Acceptance` section gates
+  promotion. Criteria come from decompose.
+- **just-in-time** (`ready_label` set): tickets are thin placeholders until
+  someone plans them at pickup against the current code. The label gates them.
+  A `needs-triage` placeholder is not dispatchable, and a `human_label` ticket is
+  a person's work — never take it.
+
 ## Running under /loop
 
 The intended driver:

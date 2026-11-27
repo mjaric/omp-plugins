@@ -93,8 +93,8 @@ Every transition has exactly one trigger owner:
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Backlog: Decomposer creates issue (acceptance written)
-  Backlog --> Ready: forge_sync — rule: unblocked AND acceptance written
+  [*] --> Backlog: Decomposer creates issue (acceptance written, or thin placeholder)
+  Backlog --> Ready: forge_sync — rule: unblocked AND ready (mode-dependent)
   Ready --> InProgress: forge_dispatch — orchestrator, verified unblocked
   InProgress --> InReview: forge_sync — rule: linked PR AND CI green (undrafts PR)
   InReview --> InProgress: forge_sync — rule: reviewer requested changes (rework)
@@ -109,6 +109,20 @@ Notes:
   ineligible for dispatch and promotion.
 - **Acceptance checklists are the contract.** Written with test names at
   decompose time, unchecked until implemented, verified at review time.
+- **Readiness has two modes**, chosen by `ready_label` in `.forge.toml`:
+  - *spec-upfront* (default): acceptance is written at decompose time and gates
+    promotion. Suits a settled spec decomposed into slices.
+  - *just-in-time*: issues are created as thin placeholders (`needs-triage`) and
+    the `ready_label` gates promotion. The real plan is written at pickup,
+    against the code as it exists then — so a stale assumption is corrected
+    before any code is written, and a slice may be retitled, split, or closed.
+    `human_label` marks work only a person can do; it is never dispatchable.
+- **Column vocabulary is resolved, not assumed.** Roles map through
+  `status_options`; a board with fewer columns than roles shares one option id
+  across several roles, and moves within a column are skipped.
+- **A shared board is repo-scoped.** One org project can serve several repos;
+  every read keeps only items whose repository matches `repo`, because issue
+  numbers repeat across repositories.
 - Promotion is a mechanical rule, not a judgment call — no LLM involved.
 - **Draft PRs are transient.** Workers open drafts per contract; `forge_sync`
   undrafts the PR and moves the card to In review once the linked PR's CI is

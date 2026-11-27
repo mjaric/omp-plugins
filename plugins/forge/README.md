@@ -127,8 +127,22 @@ omp plugin link ./plugins/forge
 
 # In your project:
 /forge setup
-# → discovers Projects v2 board, writes .forge.toml, installs sdlc + retrospect skills
+# → discovers the board, detects the stack gate, writes .forge.toml,
+#   installs sdlc + retrospect skills, and reports what it had to guess
 ```
+
+Setup decides three things and tells you about each:
+
+- **Gate** — from the manifest: `Cargo.toml` → cargo, `bun.lock`/`bunfig.toml` → `bun test`,
+  `package.json` → `npm test`, `pyproject.toml` → pytest, `go.mod` → go test. An unknown
+  stack gets an empty gate and a warning, not another stack's commands.
+- **Columns** — matched by name against the roles. A role with no matching column falls
+  back to the first one and is **named in a warning**; columns no role uses are listed too.
+- **Readiness mode** — if the repo already has a `ready-for-agent` label, setup writes
+  `ready_label` (and `human_label` when present), selecting just-in-time refinement.
+  Otherwise the spec-upfront acceptance gate stands.
+
+Re-running setup overwrites `.forge.toml`. If you hand-tuned it, keep a copy first.
 
 ## Configuration (`.forge.toml`)
 
@@ -139,7 +153,8 @@ repo = "owner/name"
 project_id = "PVT_..."
 status_field_id = "PVTSSF_..."
 status_options = { backlog = "...", ready = "...", in_progress = "...", in_review = "...", done = "..." }
-gate = ["cargo test", "cargo clippy --all-targets -- -D warnings"]
+gate = ["cargo test", "cargo clippy --all-targets --all-features -- -D warnings"]
+# only for a repo with a numbered spec index; setup no longer invents one
 spec_id_prefix = "REQ"
 ```
 

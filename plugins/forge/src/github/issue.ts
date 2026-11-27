@@ -220,10 +220,11 @@ export async function getAcceptanceStatus(
 	return parseAcceptance(response.data.body ?? "");
 }
 
-/** Blockers + acceptance derived from a single issue fetch. */
+/** Blockers, acceptance and labels derived from a single issue fetch. */
 export interface IssueDetail {
 	blockers: IssueBlockers;
 	acceptance: AcceptanceStatus;
+	labels: string[];
 }
 
 /** Fetch one issue and derive both blockers and acceptance status. */
@@ -240,9 +241,11 @@ export async function getIssueDetail(
 		issue_number: issueNumber,
 	});
 	const body = response.data.body ?? "";
-
 	const blockers = await collectBlockers(client, repo, issueNumber, body);
-	return { blockers, acceptance: parseAcceptance(body) };
+	const labels = (response.data.labels ?? []).map((label) =>
+		typeof label === "string" ? label : (label.name ?? ""),
+	);
+	return { blockers, acceptance: parseAcceptance(body), labels };
 }
 
 /** Fetch issue title + body (issues.get works for PRs too). */

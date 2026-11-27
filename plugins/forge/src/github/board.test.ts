@@ -58,12 +58,13 @@ describe("board.getBoardState", () => {
 									number: 3,
 									title: "smith-core",
 									state: "OPEN",
+									repository: { nameWithOwner: "mjaric/smith" },
 									milestone: { title: "Slice 1" },
 								},
 								fieldValues: {
 									nodes: [
 										{},
-										{ name: "Backlog", field: { name: "Status" } },
+										{ name: "Backlog", optionId: "opt_backlog", field: { name: "Status" } },
 										{ name: "Slice 1", field: { name: "Slice" } },
 									],
 								},
@@ -73,11 +74,12 @@ describe("board.getBoardState", () => {
 									number: 1,
 									title: "Smoke test",
 									state: "CLOSED",
+									repository: { nameWithOwner: "mjaric/smith" },
 									milestone: null,
 								},
 								fieldValues: {
 									nodes: [
-										{ name: "Done", field: { name: "Status" } },
+										{ name: "Done", optionId: "opt_done", field: { name: "Status" } },
 									],
 								},
 							},
@@ -96,10 +98,12 @@ describe("board.getBoardState", () => {
 		expect(item3?.state).toBe("OPEN");
 		expect(item3?.status).toBe("Backlog");
 		expect(item3?.slice).toBe("Slice 1");
+		expect(item3?.role).toBe("backlog");
 		expect(item3?.milestone).toBe("Slice 1");
 
 		const item1 = state.items[1];
 		expect(item1?.status).toBe("Done");
+		expect(item1?.role).toBe("done");
 		expect(item1?.slice).toBeNull();
 		expect(item1?.milestone).toBeNull();
 	});
@@ -120,6 +124,48 @@ describe("board.getBoardState", () => {
 
 		const state = await getBoardState(client, makeConfig());
 		expect(state.items).toHaveLength(0);
+	});
+
+	it("ignores issues from another repo sharing the board", async () => {
+		const client = mockClient({
+			board: {
+				node: {
+					owner: { __typename: "Organization", login: "mjaric" },
+					items: {
+						nodes: [
+							{
+								content: {
+									number: 7,
+									title: "mine",
+									state: "OPEN",
+									repository: { nameWithOwner: "mjaric/smith" },
+									milestone: null,
+								},
+								fieldValues: {
+									nodes: [{ name: "Ready", optionId: "opt_ready", field: { name: "Status" } }],
+								},
+							},
+							{
+								content: {
+									number: 7,
+									title: "someone else's #7",
+									state: "OPEN",
+									repository: { nameWithOwner: "mjaric/other" },
+									milestone: null,
+								},
+								fieldValues: {
+									nodes: [{ name: "Ready", optionId: "opt_ready", field: { name: "Status" } }],
+								},
+							},
+						],
+					},
+				},
+			},
+		});
+
+		const state = await getBoardState(client, makeConfig());
+		expect(state.items).toHaveLength(1);
+		expect(state.items[0]?.title).toBe("mine");
 	});
 
 	it("handles empty board", async () => {

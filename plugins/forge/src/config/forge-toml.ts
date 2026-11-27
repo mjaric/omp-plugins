@@ -27,6 +27,14 @@ export interface ProjectConfig {
 	specIndex?: string;
 	worktreeRoot?: string;
 	/**
+	 * Just-in-time workflow: when set, this label — not a written
+	 * `## Acceptance` section — gates promotion and dispatch. Tickets stay thin
+	 * placeholders until someone plans them at pickup.
+	 */
+	readyLabel?: string;
+	/** Label marking work only a person can do; agents never take these. */
+	humanLabel?: string;
+	/**
 	 * v2 self-improvement gate. When `true`, enables `/forge retrospect`,
 	 * thinking-level telemetry, and agent evolution features.
 	 * Default: `false` (opt-in). Must be explicitly set by the user.
@@ -122,7 +130,14 @@ function toStatusOptions(raw: Record<string, string>): StatusOptions {
 /** Set an optional field on a config object only when value is defined. */
 function setOptional(
 	obj: SingleProjectConfig | ProjectConfig,
-	key: "sliceFieldId" | "sliceLabelPrefix" | "specIdPrefix" | "specIndex" | "worktreeRoot",
+	key:
+		| "sliceFieldId"
+		| "sliceLabelPrefix"
+		| "specIdPrefix"
+		| "specIndex"
+		| "worktreeRoot"
+		| "readyLabel"
+		| "humanLabel",
 	value: string | undefined,
 ): void {
 	if (value !== undefined) {
@@ -183,6 +198,8 @@ function buildProjectConfig(map: Record<string, string>): ProjectConfig {
 	setOptional(config, "specIdPrefix", optionalString("spec_id_prefix"));
 	setOptional(config, "specIndex", optionalString("spec_index"));
 	setOptional(config, "worktreeRoot", optionalString("worktree_root"));
+	setOptional(config, "readyLabel", optionalString("ready_label"));
+	setOptional(config, "humanLabel", optionalString("human_label"));
 	setOptionalBool(config, "selfImprovement", map["self_improvement"]);
 
 	return config;
@@ -240,6 +257,8 @@ export function parseForgeToml(toml: string): ForgeConfig {
 	setOptional(result, "sliceFieldId", project.sliceFieldId);
 	setOptional(result, "sliceLabelPrefix", project.sliceLabelPrefix);
 	setOptional(result, "specIdPrefix", project.specIdPrefix);
+	setOptional(result, "readyLabel", project.readyLabel);
+	setOptional(result, "humanLabel", project.humanLabel);
 	setOptional(result, "specIndex", project.specIndex);
 	setOptional(result, "worktreeRoot", project.worktreeRoot);
 	setOptionalBool(result, "selfImprovement", project.selfImprovement !== undefined ? String(project.selfImprovement) : undefined);
@@ -304,6 +323,12 @@ function serializeSingleFields(config: SingleProjectConfig | ProjectConfig): str
 	}
 	if (config.worktreeRoot !== undefined) {
 		lines.push(`worktree_root = "${config.worktreeRoot}"`);
+	}
+	if (config.readyLabel !== undefined) {
+		lines.push(`ready_label = "${config.readyLabel}"`);
+	}
+	if (config.humanLabel !== undefined) {
+		lines.push(`human_label = "${config.humanLabel}"`);
 	}
 	if (config.selfImprovement !== undefined) {
 		lines.push(`self_improvement = ${config.selfImprovement}`);

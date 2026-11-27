@@ -181,7 +181,7 @@ async function cmdPromote(ctx: ExtensionCommandContext): Promise<void> {
 	const { client, config } = resolved;
 
 	const state = await getBoardState(client, config);
-	const backlogItems = state.items.filter((i) => i.status === "Backlog" && i.state === "OPEN");
+	const backlogItems = state.items.filter((i) => i.role === "backlog" && i.state === "OPEN");
 	const promoted: number[] = [];
 
 	// Sequential: GitHub API calls must not parallelize (rate-limit + card-move ordering)
@@ -230,7 +230,7 @@ async function cmdDecide(args: string[], ctx: ExtensionCommandContext): Promise<
 	// Find issues that were blocked by this one and are now unblocked
 	const state = await getBoardState(client, config);
 	const potentiallyUnblocked = state.items.filter(
-		(i) => i.status === "Backlog" && i.state === "OPEN",
+		(i) => i.role === "backlog" && i.state === "OPEN",
 	);
 
 	const unblocked: number[] = [];

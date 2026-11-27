@@ -20,6 +20,7 @@ const baseConfig: SingleProjectConfig = {
 interface IssueSpec {
 	state: string;
 	body: string;
+	labels?: string[];
 }
 
 interface BoardItemSpec {
@@ -28,6 +29,18 @@ interface BoardItemSpec {
 	state: string;
 	status: string;
 	milestone?: string | null;
+}
+
+/** Label → option id for the five-column board these tests use. */
+function optionIdForLabel(label: string): string {
+	const map: Record<string, string> = {
+		Backlog: "opt_backlog",
+		Ready: "opt_ready",
+		"In progress": "opt_progress",
+		"In review": "opt_review",
+		Done: "opt_done",
+	};
+	return map[label] ?? "opt_unknown";
 }
 
 /** Mock client: board via graphql, issues/PRs/checks via rest. */
@@ -42,9 +55,15 @@ function mockClient(opts: {
 	return {
 		rest: {
 			issues: {
-				get: async (params: { issue_number: number }) => ({
-					data: issues[params.issue_number] ?? { state: "closed", body: "" },
-				}),
+				get: async (params: { issue_number: number }) => {
+					const spec = issues[params.issue_number] ?? { state: "closed", body: "" };
+					return {
+						data: {
+							...spec,
+							labels: (spec.labels ?? []).map((name) => ({ name })),
+						},
+					};
+				},
 				listEventsForTimeline: async (params: { issue_number: number }) => ({
 					data: opts.linkedPr?.[params.issue_number] !== undefined
 						? [{
@@ -79,9 +98,16 @@ function mockClient(opts: {
 								number: item.number,
 								title: item.title,
 								state: item.state,
+								repository: { nameWithOwner: "mjaric/smith" },
 								milestone: item.milestone !== undefined ? { title: item.milestone } : null,
 							},
-							fieldValues: { nodes: [{ name: item.status, field: { name: "Status" } }] },
+							fieldValues: {
+								nodes: [{
+									name: item.status,
+									optionId: optionIdForLabel(item.status),
+									field: { name: "Status" },
+								}],
+							},
 						})),
 					},
 				},
@@ -229,6 +255,61 @@ describe("buildForgePlan", () => {
 	});
 });
 
+describe("buildForgePlan on a four-column board", () => {
+	// Todo / Blocked / In progress / Done: backlog, ready and in review share Todo.
+	const fourColumn: SingleProjectConfig = {
+		...baseConfig,
+		statusOptions: {
+			backlog: "opt_todo",
+			ready: "opt_todo",
+			inProgress: "opt_progress",
+			inReview: "opt_todo",
+			done: "opt_done",
+		},
+	};
+
+	function fourColumnClient(board: BoardItemSpec[], issues: Record<number, IssueSpec>) {
+		const client = mockClient({ board, issues });
+		const inner = client.graphql;
+		client.graphql = async <T>(query: string, variables?: Record<string, unknown>): Promise<T> => {
+			const result = await inner<T>(query, variables);
+			const node = (result as { node?: { items?: { nodes?: Array<{ fieldValues: { nodes: Array<{ name?: string; optionId?: string }> } }> } } }).node;
+			for (const item of node?.items?.nodes ?? []) {
+				for (const field of item.fieldValues.nodes) {
+					if (field.name === "Todo") field.optionId = "opt_todo";
+					if (field.name === "In progress") field.optionId = "opt_progress";
+					if (field.name === "Done") field.optionId = "opt_done";
+				}
+			}
+			return result;
+		};
+		return client;
+	}
+
+	it("classifies Todo items by role, not by the label it does not recognise", async () => {
+		const client = fourColumnClient(
+			[
+				{ number: 1, title: "planned", state: "OPEN", status: "Todo" },
+				{ number: 2, title: "working", state: "OPEN", status: "In progress" },
+			],
+			{ 1: { state: "open", body: completeBody } },
+		);
+		const plan = await buildForgePlan(client, fourColumn);
+		expect(plan.dispatchable.map((d) => d.issue)).toEqual([1]);
+		expect(plan.inProgress).toEqual([2]);
+		expect(plan.idle).toBe(false);
+	});
+
+	it("counts a Done column as done for milestones", async () => {
+		const client = fourColumnClient(
+			[{ number: 1, title: "shipped", state: "CLOSED", status: "Done", milestone: "M" }],
+			{},
+		);
+		const plan = await buildForgePlan(client, fourColumn);
+		expect(plan.milestones).toEqual([{ name: "M", open: 0, done: 1, complete: true }]);
+	});
+});
+
 describe("capDispatchable", () => {
 	const items = [1, 2, 3, 4, 5].map((n) => ({ issue: n, title: `t${n}`, milestone: null }));
 
@@ -244,15 +325,15 @@ describe("capDispatchable", () => {
 describe("summarizeMilestones", () => {
 	it("skips items without a milestone", () => {
 		const summaries = summarizeMilestones([
-			{ issueNumber: 1, title: "t", state: "OPEN", status: "Backlog", slice: null, milestone: null },
+			{ issueNumber: 1, title: "t", state: "OPEN", status: "Backlog", role: "backlog", slice: null, milestone: null },
 		]);
 		expect(summaries).toEqual([]);
 	});
 
 	it("marks a milestone complete only when it has done items and no open ones", () => {
 		const summaries = summarizeMilestones([
-			{ issueNumber: 1, title: "t", state: "CLOSED", status: "Done", slice: null, milestone: "M" },
-			{ issueNumber: 2, title: "t", state: "CLOSED", status: "Done", slice: null, milestone: "M" },
+			{ issueNumber: 1, title: "t", state: "CLOSED", status: "Done", role: "done", slice: null, milestone: "M" },
+			{ issueNumber: 2, title: "t", state: "CLOSED", status: "Done", role: "done", slice: null, milestone: "M" },
 		]);
 		expect(summaries).toEqual([{ name: "M", open: 0, done: 2, complete: true }]);
 	});
@@ -288,5 +369,44 @@ describe("formatForgePlan", () => {
 		expect(out).toContain("Dispatchable: #3");
 		expect(out).toContain(`Milestone "Slice 1": 2 done, 1 open`);
 		expect(out).not.toContain("idle");
+	});
+});
+
+describe("buildForgePlan with a ready label (just-in-time workflow)", () => {
+	const jit: SingleProjectConfig = {
+		...baseConfig,
+		readyLabel: "ready-for-agent",
+		humanLabel: "ready-for-human",
+	};
+
+	it("holds a thin placeholder back even though acceptance is unwritten", async () => {
+		const client = mockClient({
+			board: [{ number: 1, title: "placeholder", state: "OPEN", status: "Backlog" }],
+			issues: { 1: { state: "open", body: noAcceptanceBody, labels: ["needs-triage"] } },
+		});
+		const plan = await buildForgePlan(client, jit);
+		expect(plan.promotable).toEqual([]);
+		expect(plan.notReady[0]?.missing[0]).toContain("ready-for-agent");
+	});
+
+	it("promotes a planned slice with no acceptance section at all", async () => {
+		const client = mockClient({
+			board: [{ number: 2, title: "planned", state: "OPEN", status: "Backlog" }],
+			issues: { 2: { state: "open", body: noAcceptanceBody, labels: ["ready-for-agent"] } },
+		});
+		const plan = await buildForgePlan(client, jit);
+		expect(plan.promotable.map((p) => p.issue)).toEqual([2]);
+	});
+
+	it("never dispatches a human-only ticket, even when it is Ready and labelled", async () => {
+		const client = mockClient({
+			board: [{ number: 3, title: "needs a person", state: "OPEN", status: "Ready" }],
+			issues: {
+				3: { state: "open", body: completeBody, labels: ["ready-for-agent", "ready-for-human"] },
+			},
+		});
+		const plan = await buildForgePlan(client, jit);
+		expect(plan.dispatchable).toEqual([]);
+		expect(plan.notReady[0]?.missing[0]).toContain("ready-for-human");
 	});
 });

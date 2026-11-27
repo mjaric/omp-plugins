@@ -48,9 +48,9 @@ describe("renderBoard", () => {
 
 	const sampleState: BoardState = {
 		items: [
-			{ issueNumber: 3, title: "smith-core domain types", state: "OPEN", status: "Backlog", slice: "Slice 1", milestone: "Slice 1 — Model core" },
-			{ issueNumber: 1, title: "Smoke test", state: "CLOSED", status: "Done", slice: "Slice 0", milestone: null },
-			{ issueNumber: 4, title: "smith-store SQLite schema", state: "OPEN", status: "Backlog", slice: "Slice 1", milestone: "Slice 1 — Model core" },
+			{ issueNumber: 3, title: "smith-core domain types", state: "OPEN", status: "Backlog", role: "backlog", slice: "Slice 1", milestone: "Slice 1 — Model core" },
+			{ issueNumber: 1, title: "Smoke test", state: "CLOSED", status: "Done", role: "done", slice: "Slice 0", milestone: null },
+			{ issueNumber: 4, title: "smith-store SQLite schema", state: "OPEN", status: "Backlog", role: "backlog", slice: "Slice 1", milestone: "Slice 1 — Model core" },
 		],
 	};
 

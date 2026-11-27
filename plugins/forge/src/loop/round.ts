@@ -12,9 +12,11 @@
 
 import type { SingleProjectConfig } from "../config/forge-toml";
 import { getBoardState } from "../github/board";
-import { getBlockers, getAcceptanceStatus, getLinkedPr } from "../github/issue";
+import { getIssueDetail, getLinkedPr } from "../github/issue";
+import { assessReadiness } from "../github/readiness";
 import { getCiStatus, getReviewFeedback, markReadyForReview } from "../github/pr";
 import { moveCard } from "../github/board";
+import { rolesShareColumn } from "../github/status-vocabulary";
 import { cleanupAfterMerge, type CleanupReport } from "../git/local-cleanup";
 import type { ForgeGitHubClient } from "../github/client";
 
@@ -40,7 +42,7 @@ export async function syncBoard(
 	// 1. Merged In review items → Done (collect merged head refs for cleanup)
 	const done: number[] = [];
 	const mergedHeadRefs: string[] = [];
-	const mergedReview = state.items.filter((i) => i.status === "In review" && i.state === "CLOSED");
+	const mergedReview = state.items.filter((i) => i.role === "inReview" && i.state === "CLOSED");
 	for (const item of mergedReview) {
 		await moveCard(client, config, item.issueNumber, "done");
 		done.push(item.issueNumber);
@@ -50,41 +52,52 @@ export async function syncBoard(
 
 	// 2. In progress with linked PR + green CI → In review (undraft the PR)
 	const toReview: number[] = [];
-	const inProgress = state.items.filter((i) => i.status === "In progress" && i.state === "OPEN");
+	const inProgress = state.items.filter((i) => i.role === "inProgress" && i.state === "OPEN");
 	for (const item of inProgress) {
 		const pr = await getLinkedPr(client, config.repo, item.issueNumber);
 		if (pr === null) continue;
 		if ((await getCiStatus(client, config.repo, pr)) !== "pass") continue;
 		await markReadyForReview(client, config.repo, pr);
-		await moveCard(client, config, item.issueNumber, "in_review");
+		if (!rolesShareColumn(config.statusOptions, "inProgress", "inReview")) {
+			await moveCard(client, config, item.issueNumber, "in_review");
+		}
 		toReview.push(item.issueNumber);
 	}
 
 	// 3. In review with changes requested → back to In progress (rework)
 	const rework: number[] = [];
-	const inReview = state.items.filter((i) => i.status === "In review" && i.state === "OPEN");
+	const inReview = state.items.filter((i) => i.role === "inReview" && i.state === "OPEN");
 	for (const item of inReview) {
 		const pr = await getLinkedPr(client, config.repo, item.issueNumber);
 		if (pr === null) continue;
 		const feedback = await getReviewFeedback(client, config.repo, pr);
 		if (!feedback.requestedChanges) continue;
-		await moveCard(client, config, item.issueNumber, "in_progress");
+		if (!rolesShareColumn(config.statusOptions, "inReview", "inProgress")) {
+			await moveCard(client, config, item.issueNumber, "in_progress");
+		}
 		rework.push(item.issueNumber);
 	}
 
 	// 4. Unblocked + acceptance-complete Backlog → Ready
 	const promoted: number[] = [];
 	let blockedCount = 0;
-	const backlogItems = state.items.filter((i) => i.status === "Backlog" && i.state === "OPEN");
+	const backlogItems = state.items.filter((i) => i.role === "backlog" && i.state === "OPEN");
 	for (const item of backlogItems) {
-		const blockers = await getBlockers(client, config.repo, item.issueNumber);
-		if (blockers.openBlockers.length > 0) {
+		const detail = await getIssueDetail(client, config.repo, item.issueNumber);
+		if (detail.blockers.openBlockers.length > 0) {
 			blockedCount += 1;
 			continue;
 		}
-		const acceptance = await getAcceptanceStatus(client, config.repo, item.issueNumber);
-		if (!acceptance.complete) continue;
-		await moveCard(client, config, item.issueNumber, "ready");
+		const readiness = assessReadiness(
+			detail.acceptance,
+			detail.labels,
+			config.readyLabel,
+			config.humanLabel,
+		);
+		if (!readiness.ready) continue;
+		if (!rolesShareColumn(config.statusOptions, "backlog", "ready")) {
+			await moveCard(client, config, item.issueNumber, "ready");
+		}
 		promoted.push(item.issueNumber);
 	}
 

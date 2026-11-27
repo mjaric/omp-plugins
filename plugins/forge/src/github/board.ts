@@ -9,33 +9,26 @@
 import type { ForgeGitHubClient } from "./client";
 import { assertBoardOwnership, type OwnerNode } from "./projects";
 import type { SingleProjectConfig, StatusOptions } from "../config/forge-toml";
+import {
+	rolesForOptionId,
+	statusNameToId,
+	type StatusRole,
+} from "./status-vocabulary";
 
 export interface BoardItem {
 	issueNumber: number;
 	title: string;
 	state: "OPEN" | "CLOSED";
+	/** The board's own column label, for display. */
 	status: string;
+	/** Canonical role resolved from the configured option id, for logic. */
+	role: StatusRole | null;
 	slice: string | null;
 	milestone: string | null;
 }
 
 export interface BoardState {
 	items: BoardItem[];
-}
-
-/** Map forge status names to their option IDs from config. */
-function statusNameToId(options: StatusOptions, status: string): string {
-	const map: Record<string, string> = {
-		backlog: options.backlog,
-		ready: options.ready,
-		"in_progress": options.inProgress,
-		"in review": options.inReview,
-		"in_review": options.inReview,
-		"in progress": options.inProgress,
-		done: options.done,
-	};
-	const normalized = status.toLowerCase().replace("-", " ");
-	return map[normalized] ?? status;
 }
 
 /** GraphQL fragment for project items — reused by query and item lookup. */
@@ -48,6 +41,7 @@ items(first: 100) {
         number
         title
         state
+        repository { nameWithOwner }
         milestone { title }
       }
     }
@@ -55,6 +49,7 @@ items(first: 100) {
       nodes {
         ... on ProjectV2ItemFieldSingleSelectValue {
           name
+          optionId
           field { ... on ProjectV2SingleSelectField { name } }
         }
       }
@@ -71,11 +66,13 @@ interface ProjectNode {
 				number: number;
 				title: string;
 				state: "OPEN" | "CLOSED";
+				repository: { nameWithOwner: string } | null;
 				milestone: { title: string } | null;
 			} | null;
 			fieldValues: {
 				nodes: Array<{
 					name?: string;
+					optionId?: string;
 					field?: { name?: string };
 				}>;
 			};
@@ -83,36 +80,43 @@ interface ProjectNode {
 	};
 }
 
-/** Extract status and slice from field value nodes. */
+/** Extract status label, its option id, and slice from field value nodes. */
 function extractFields(
-	nodes: Array<{ name?: string; field?: { name?: string } }>,
-): { status: string; slice: string | null } {
+	nodes: Array<{ name?: string; optionId?: string; field?: { name?: string } }>,
+): { status: string; optionId: string | null; slice: string | null } {
 	let status = "(none)";
+	let optionId: string | null = null;
 	let slice: string | null = null;
 	for (const node of nodes) {
 		if (node.field?.name === "Status" && node.name !== undefined) {
 			status = node.name;
+			optionId = node.optionId ?? null;
 		}
 		if (node.field?.name === "Slice" && node.name !== undefined) {
 			slice = node.name;
 		}
 	}
-	return { status, slice };
+	return { status, optionId, slice };
 }
 
-/** Parse a raw project node into a BoardState. */
-function parseProjectNode(node: ProjectNode): BoardState {
+/** Parse a raw project node into a BoardState, resolving each column to a role. */
+function parseProjectNode(node: ProjectNode, options: StatusOptions, repo: string): BoardState {
 	const items: BoardItem[] = [];
 	for (const raw of node.items.nodes) {
 		if (raw.content === null) {
 			continue; // draft issues or non-issue content
 		}
-		const { status, slice } = extractFields(raw.fieldValues.nodes);
+		// A board can span repos; issue numbers are only unique within one.
+		if (raw.content.repository?.nameWithOwner !== repo) {
+			continue;
+		}
+		const { status, optionId, slice } = extractFields(raw.fieldValues.nodes);
 		items.push({
 			issueNumber: raw.content.number,
 			title: raw.content.title,
 			state: raw.content.state,
 			status,
+			role: optionId === null ? null : (rolesForOptionId(options, optionId)[0] ?? null),
 			slice,
 			milestone: raw.content.milestone?.title ?? null,
 		});
@@ -143,7 +147,7 @@ export async function getBoardState(
 	});
 
 	assertBoardOwnership(config, result.node?.owner);
-	return parseProjectNode(result.node as ProjectNode);
+	return parseProjectNode(result.node as ProjectNode, config.statusOptions, config.repo);
 }
 
 /** Status single-select field discovered on a project board. */

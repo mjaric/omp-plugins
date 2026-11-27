@@ -9,6 +9,7 @@ function makeItem(number: number, status: string): BoardItem {
 		title: `Issue ${number}`,
 		state: "CLOSED",
 		status,
+		role: status === "Done" ? "done" : "backlog",
 		slice: null,
 		milestone: null,
 	};

@@ -15,6 +15,7 @@ import { getBoardState, type BoardItem } from "../github/board";
 import { getIssueDetail, getLinkedPr } from "../github/issue";
 import { getCiStatus, type CiState } from "../github/pr";
 import type { ForgeGitHubClient } from "../github/client";
+import { assessReadiness } from "../github/readiness";
 
 /** A Ready issue eligible for dispatch (blockers re-verified). */
 export interface DispatchableItem {
@@ -104,7 +105,7 @@ export function summarizeMilestones(items: BoardItem[]): MilestoneSummary[] {
 	for (const item of items) {
 		if (item.milestone === null) continue;
 		const entry = counts.get(item.milestone) ?? { open: 0, done: 0 };
-		if (item.status === "Done" || item.state === "CLOSED") {
+		if (item.role === "done" || item.state === "CLOSED") {
 			entry.done += 1;
 		} else {
 			entry.open += 1;
@@ -126,6 +127,7 @@ async function classifyReady(
 	item: BoardItem,
 	dispatchable: DispatchableItem[],
 	blocked: BlockedItem[],
+	notReady: NotReadyItem[],
 ): Promise<void> {
 	const detail = await getIssueDetail(client, config.repo, item.issueNumber);
 	if (detail.blockers.openBlockers.length > 0) {
@@ -136,7 +138,17 @@ async function classifyReady(
 			openBlockers: detail.blockers.openBlockers,
 		});
 	} else {
-		dispatchable.push({ issue: item.issueNumber, title: item.title, milestone: item.milestone });
+		const readiness = assessReadiness(
+			detail.acceptance,
+			detail.labels,
+			config.readyLabel,
+			config.humanLabel,
+		);
+		if (readiness.ready) {
+			dispatchable.push({ issue: item.issueNumber, title: item.title, milestone: item.milestone });
+		} else {
+			notReady.push({ issue: item.issueNumber, title: item.title, missing: readiness.missing });
+		}
 	}
 }
 
@@ -157,14 +169,22 @@ async function classifyBacklog(
 			status: item.status,
 			openBlockers: detail.blockers.openBlockers,
 		});
-	} else if (!detail.acceptance.complete) {
-		notReady.push({
-			issue: item.issueNumber,
-			title: item.title,
-			missing: detail.acceptance.missing,
-		});
 	} else {
-		promotable.push({ issue: item.issueNumber, title: item.title });
+		const readiness = assessReadiness(
+			detail.acceptance,
+			detail.labels,
+			config.readyLabel,
+			config.humanLabel,
+		);
+		if (readiness.ready) {
+			promotable.push({ issue: item.issueNumber, title: item.title });
+		} else {
+			notReady.push({
+				issue: item.issueNumber,
+				title: item.title,
+				missing: readiness.missing,
+			});
+		}
 	}
 }
 
@@ -212,18 +232,18 @@ export async function buildForgePlan(
 		if (item.title.includes("needs-decision")) {
 			needsDecision.push({ issue: item.issueNumber, title: item.title });
 		}
-		if (item.status === "Ready") {
-			await classifyReady(client, config, item, dispatchable, blocked);
-		} else if (item.status === "Backlog") {
+		if (item.role === "ready") {
+			await classifyReady(client, config, item, dispatchable, blocked, notReady);
+		} else if (item.role === "backlog") {
 			await classifyBacklog(client, config, item, blocked, notReady, promotable);
-		} else if (item.status === "In progress") {
+		} else if (item.role === "inProgress") {
 			const pr = await getLinkedPr(client, config.repo, item.issueNumber);
 			if (pr !== null) {
 				rework.push({ issue: item.issueNumber, title: item.title, pr });
 			} else {
 				inProgress.push(item.issueNumber);
 			}
-		} else if (item.status === "In review") {
+		} else if (item.role === "inReview") {
 			await classifyInReview(client, config, item, reviewable);
 		}
 	}

@@ -17,6 +17,15 @@ const baseConfig: SingleProjectConfig = {
 	gate: [],
 };
 
+/** Label → option id for the five-column board these tests use. */
+const OPTION_BY_LABEL: Record<string, string> = {
+	Backlog: "opt_backlog",
+	Ready: "opt_ready",
+	"In progress": "opt_progress",
+	"In review": "opt_review",
+	Done: "opt_done",
+};
+
 interface BoardItemSpec {
 	number: number;
 	title: string;
@@ -103,8 +112,14 @@ function mockClient(opts: {
 						items: {
 							nodes: opts.board.map((item) => ({
 								id: `item_${item.number}`,
-								content: { number: item.number, title: item.title, state: item.state, milestone: null },
-								fieldValues: { nodes: [{ name: item.status, field: { name: "Status" } }] },
+								content: { number: item.number, title: item.title, state: item.state, repository: { nameWithOwner: "mjaric/smith" }, milestone: null },
+								fieldValues: {
+									nodes: [{
+										name: item.status,
+										optionId: OPTION_BY_LABEL[item.status] ?? "opt_unknown",
+										field: { name: "Status" },
+									}],
+								},
 							})),
 						},
 					},

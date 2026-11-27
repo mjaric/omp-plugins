@@ -31,11 +31,18 @@ tokens for mechanical work**. The LLM is invoked only for reasoning tasks: decom
 
 - **Blockers** — native GitHub "blocked by" relationships plus `Blocked by #N` lines in the
   issue body. An issue is blocked while any blocker is open.
-- **Promotion** — a Backlog issue moves to Ready when it has no open blockers **and** a
-  written `## Acceptance` section. Checkbox state is the worker's TDD checklist: criteria are
-  written (with test names) at decompose time and stay unchecked until implemented.
-- **Dispatch** — only Ready issues without open blockers; forge never merges or pushes.
-  Worker branches are `impl/<issue>-<title-slug>` (slugified from the issue title).
+- **Promotion** — a Backlog issue moves to Ready when it has no open blockers **and** it is
+  ready. Readiness has two modes:
+  - *spec-upfront* (default): a written `## Acceptance` section. Checkbox state is the
+    worker's TDD checklist: criteria are written at decompose time and stay unchecked until
+    implemented.
+  - *just-in-time* (`ready_label` set): that label, not acceptance. Tickets are thin
+    placeholders until someone plans them at pickup against the current code, so writing
+    acceptance upfront would freeze the assumptions pickup exists to correct.
+- **Human-only work** — `human_label` marks tickets a person must do. They are never
+  dispatchable, in either mode, and block dependents like any other open issue.
+- **Dispatch** — only Ready issues that pass the readiness gate and have no open blockers;
+  forge never merges or pushes. Worker branches are `impl/<issue>-<title-slug>`.
 - **Rework** — when a reviewer requests changes on an In review PR, the card bounces back
   to In progress; the review contract carries the feedback to the worker.
 - **Cleanup** — after a merge reaches Done, sync removes the merged PR's worktree and
@@ -44,6 +51,13 @@ tokens for mechanical work**. The LLM is invoked only for reasoning tasks: decom
   `/forge setup` lists only boards owned by the repo's owner (organization or personal),
   linked-to-repo boards first, and every board read/mutation re-checks ownership at
   runtime, so a stale `.forge.toml` can never drive another account's board.
+- **Vocabulary** — forge reasons in canonical roles (backlog / ready / in progress /
+  in review / done) resolved through `status_options`, never by comparing column labels.
+  A four-column board (Todo / Blocked / In progress / Done) maps several roles onto one
+  column; moves between roles sharing a column are skipped, and the card still advances.
+- **Repo isolation** — a board can span repositories and issue numbers repeat across them.
+  Every board read keeps only items whose repository matches `repo`, so one project can
+  serve several repos without their tickets mixing.
 
 `/forge guide` prints the short user manual (loop order, board rules, how to read the plan,
 troubleshooting).
@@ -128,6 +142,20 @@ status_options = { backlog = "...", ready = "...", in_progress = "...", in_revie
 gate = ["cargo test", "cargo clippy --all-targets -- -D warnings"]
 spec_id_prefix = "REQ"
 ```
+
+Optional workflow fields:
+
+```toml
+# Just-in-time refinement: this label gates readiness instead of a written
+# ## Acceptance section. Tickets stay thin placeholders until pickup.
+ready_label = "ready-for-agent"
+# Work only a person can do; never dispatched to an agent.
+human_label = "ready-for-human"
+```
+
+Several roles may share one `status_options` id when the board has fewer columns
+than forge has roles — a four-column board maps backlog, ready and in review onto
+its Todo column. Forge skips moves between roles that share a column.
 
 ### Multi-project (git submodules)
 

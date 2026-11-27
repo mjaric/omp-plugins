@@ -177,3 +177,84 @@ self_improvement = "yes"
 		expect(() => parseForgeToml(toml)).toThrow("boolean");
 	});
 });
+
+describe("forge-toml multi-line values", () => {
+	const head = `repo = "mjaric/smith"
+project_id = "PVT_1"
+status_field_id = "F1"
+status_options = { backlog = "a", ready = "b", in_progress = "c", in_review = "d", done = "e" }
+`;
+
+	it("keeps every element of an array written across lines", () => {
+		const cfg = parseForgeToml(`${head}gate = [\n  "cargo test",\n  "cargo clippy",\n]\n`) as SingleProjectConfig;
+		expect(cfg.gate).toEqual(["cargo test", "cargo clippy"]);
+	});
+
+	it("accepts an inline table written across lines", () => {
+		const toml = `repo = "mjaric/smith"
+project_id = "PVT_1"
+status_field_id = "F1"
+status_options = {
+  backlog = "a",
+  ready = "b",
+  in_progress = "c",
+  in_review = "d",
+  done = "e",
+}
+gate = ["x"]
+`;
+		expect((parseForgeToml(toml) as SingleProjectConfig).statusOptions).toEqual({
+			backlog: "a",
+			ready: "b",
+			inProgress: "c",
+			inReview: "d",
+			done: "e",
+		});
+	});
+
+	it("does not mistake a bracket inside a command for structure", () => {
+		const cfg = parseForgeToml(`${head}gate = [\n  "echo [x]",\n]\n`) as SingleProjectConfig;
+		expect(cfg.gate).toEqual(["echo [x]"]);
+	});
+
+	it("throws on an unterminated value instead of silently dropping it", () => {
+		expect(() => parseForgeToml(`${head}gate = [\n  "cargo test",\n`)).toThrow(
+			/unterminated value/,
+		);
+	});
+
+	it("still parses a single-line array and an empty array", () => {
+		expect((parseForgeToml(`${head}gate = ["x"]\n`) as SingleProjectConfig).gate).toEqual(["x"]);
+		expect((parseForgeToml(`${head}gate = []\n`) as SingleProjectConfig).gate).toEqual([]);
+	});
+
+	it("keeps multi-project headers intact", () => {
+		const toml = `[workspace]
+type = "submodules"
+
+[[projects]]
+path = "projects/a"
+repo = "o/a"
+project_id = "P1"
+status_field_id = "F1"
+status_options = { backlog = "a", ready = "b", in_progress = "c", in_review = "d", done = "e" }
+gate = [
+  "cargo test",
+]
+
+[[projects]]
+path = "projects/b"
+repo = "o/b"
+project_id = "P2"
+status_field_id = "F2"
+status_options = { backlog = "a", ready = "b", in_progress = "c", in_review = "d", done = "e" }
+gate = ["bun test"]
+`;
+		const cfg = parseForgeToml(toml);
+		expect("projects" in cfg).toBe(true);
+		if (!("projects" in cfg)) return;
+		expect(cfg.projects).toHaveLength(2);
+		expect(cfg.projects[0]?.gate).toEqual(["cargo test"]);
+		expect(cfg.projects[1]?.gate).toEqual(["bun test"]);
+	});
+});

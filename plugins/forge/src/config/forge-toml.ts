@@ -88,7 +88,12 @@ function parseStringArray(raw: string): string[] {
 	if (inner.length === 0) {
 		return [];
 	}
-	return inner.split(",").map((s) => parseStringValue(s.trim()));
+	// TOML allows a trailing comma, and multi-line arrays usually carry one.
+	return inner
+		.split(",")
+		.map((s) => s.trim())
+		.filter((s) => s.length > 0)
+		.map((s) => parseStringValue(s));
 }
 
 /** Parse `{ backlog = "a", ready = "b" }` into `Record<string, string>`. */
@@ -98,7 +103,7 @@ function parseInlineTable(raw: string): Record<string, string> {
 		return {};
 	}
 	const result: Record<string, string> = {};
-	for (const pair of inner.split(",")) {
+	for (const pair of inner.split(",").filter((p) => p.trim().length > 0)) {
 		const eqIndex = pair.indexOf("=");
 		if (eqIndex === -1) {
 			throw new Error(`malformed inline table pair: ${pair}`);
@@ -230,8 +235,57 @@ function collectKeyValuePairs(
 
 // --- Parser ---
 
+/**
+ * Join continuation lines so a value spanning several lines parses as one.
+ *
+ * TOML allows `gate = [\n "a",\n "b",\n]`. Splitting on newlines alone left the
+ * opening line as `gate = [`, which parsed as an EMPTY array — a silent loss of
+ * the whole gate. Brackets are counted outside strings, so a `#` or bracket
+ * inside a quoted command does not confuse the depth.
+ */
+function joinContinuations(lines: string[]): string[] {
+	const joined: string[] = [];
+	let pending = "";
+	let depth = 0;
+	for (const line of lines) {
+		pending = pending.length === 0 ? line : `${pending} ${line}`;
+		depth += bracketDelta(line);
+		if (depth > 0) continue;
+		if (depth < 0) {
+			throw new Error(`unbalanced brackets in config near: ${pending}`);
+		}
+		joined.push(pending);
+		pending = "";
+	}
+	if (pending.length > 0) {
+		throw new Error(`unterminated value in config: ${pending}`);
+	}
+	return joined;
+}
+
+/** Net bracket depth change of a line, ignoring brackets inside strings. */
+function bracketDelta(line: string): number {
+	// `[[projects]]` and `[workspace]` are headers, not array values.
+	if (/^\[{1,2}[^\]]+\]{1,2}$/.test(line.trim())) return 0;
+	let depth = 0;
+	let inString = false;
+	for (let i = 0; i < line.length; i++) {
+		const char = line[i];
+		if (char === '"' && line[i - 1] !== "\\") {
+			inString = !inString;
+			continue;
+		}
+		if (inString) continue;
+		if (char === "[" || char === "{") depth += 1;
+		if (char === "]" || char === "}") depth -= 1;
+	}
+	return depth;
+}
+
 export function parseForgeToml(toml: string): ForgeConfig {
-	const lines = toml.split("\n").map(stripComment).filter((l) => l.length > 0);
+	const lines = joinContinuations(
+		toml.split("\n").map(stripComment).filter((l) => l.length > 0),
+	);
 
 	const projectBlockIndices: number[] = [];
 	for (let i = 0; i < lines.length; i++) {

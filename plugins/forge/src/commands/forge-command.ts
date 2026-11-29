@@ -17,7 +17,7 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
 import { renderBoard, type BoardRenderer } from "./board-render";
 import { getForgeArgumentCompletions } from "./forge-completions";
-import { fetchStatusField, getBoardState, moveCard } from "../github/board";
+import { fetchStatusField, getBoardState, moveCard, type StatusFieldInfo } from "../github/board";
 import { getGitHubClient, type ForgeGitHubClient } from "../github/client";
 import { getOriginRemote, normalizeRepoId } from "../config/git-remote";
 import {
@@ -34,7 +34,7 @@ import { syncBoard, formatSyncReport } from "../loop/round";
 import { resolveForge, resolveProjectConfig } from "../loop/resolve";
 import { installSkillTemplates, formatSkillInstallReport } from "../loop/install-skills";
 import { cmdGuide } from "./guide";
-import { buildSetupConfig, describeSetup, detectGate } from "../config/setup-config";
+import { buildSetupConfig, describeSetup, detectGate, mapColumns } from "../config/setup-config";
 import { writeFileSync } from "node:fs";
 import {
 	extractTelemetryEntries,
@@ -51,10 +51,14 @@ import {
 	checkBoardFieldId,
 	checkBoardOptions,
 	checkProjectOwnership,
+	checkColumnMapping,
 	assembleReport,
 	formatDoctorReport,
 	type DoctorCheck,
+	buildDoctorSuggestionPrompt,
 } from "../doctor/doctor";
+import { offerBoardNormalization } from "../doctor/board-fix";
+import { parseForgeToml } from "../config/forge-toml";
 import { serializeForgeToml } from "../config/forge-toml";
 import { loadConfig } from "../config/forge-config-loader";
 import { join } from "node:path";
@@ -110,7 +114,7 @@ async function routeSubcommand(
 		case "status":           return cmdStatus(ctx);
 		case "thinking-report":  return cmdThinkingReport(ctx);
 		case "retrospect":       return cmdRetrospect(args, pi, ctx);
-		case "doctor":           return cmdDoctor(pi, ctx);
+		case "doctor":           return cmdDoctor(args, pi, ctx);
 		case "guide":            return cmdGuide(ctx);
 		default: return;
 	}
@@ -501,6 +505,11 @@ async function cmdSetup(args: string[], ctx: ExtensionCommandContext): Promise<v
 		}
 		ctx.ui.notify(formatSkillInstallReport(skillReport), "info");
 	}
+
+	// Offer board normalization: add the columns roles lack, or print how to
+	// do it manually. Declining leaves the board untouched (it may be shared).
+	const written = parseForgeToml(config.toml) as SingleProjectConfig;
+	await offerBoardNormalization(client, written, statusField, ctx, "forge setup");
 }
 
 // --- /forge status ---
@@ -646,8 +655,9 @@ function formatRetrospectReport(report: { summary: string; findings: string[]; r
 // --- /forge doctor (v2: environment + board sync diagnostics) ---
 
 async function cmdDoctor(
-	pi: ExtensionAPI, ctx: ExtensionCommandContext,
+	args: string[], pi: ExtensionAPI, ctx: ExtensionCommandContext,
 ): Promise<void> {
+	const fixMode = args.includes("fix");
 	const checks: DoctorCheck[] = [];
 
 	// --- Local checks ---
@@ -668,27 +678,60 @@ async function cmdDoctor(
 
 	// --- GitHub checks ---
 	const client = getGitHubClient();
+	let fieldInfo: StatusFieldInfo | null = null;
 	if (client !== null && config !== null && "projects" in config === false) {
 		const singleConfig = config as SingleProjectConfig;
-		const fieldInfo = await fetchStatusField(client, singleConfig.projectId);
+		fieldInfo = await fetchStatusField(client, singleConfig.projectId);
 		checks.push(checkBoardExists(fieldInfo, singleConfig));
 		checks.push(checkBoardFieldId(fieldInfo, singleConfig));
 		checks.push(checkBoardOptions(fieldInfo, singleConfig));
+		checks.push(checkColumnMapping(fieldInfo, singleConfig));
 		const ownership = await fetchProjectOwner(client, singleConfig.projectId);
 		checks.push(checkProjectOwnership(ownership, singleConfig));
 	}
 
 	const report = assembleReport(checks);
 	const text = formatDoctorReport(report);
+	const failed = checks.filter((c) => c.severity !== "ok");
 
 	if (ctx.hasUI) {
-		ctx.ui.notify(text, report.errors > 0 ? "error" : "warning");
+		ctx.ui.notify(
+			text,
+			report.errors > 0 ? "error" : report.warnings > 0 ? "warning" : "info",
+		);
 	}
 
 	// Offer fixes for fixable checks
-	const fixableChecks = checks.filter((c) => c.fixable && c.severity !== "ok");
+	const fixableChecks = failed.filter((c) => c.fixable);
+	let fixedIds = new Set<string>();
 	if (fixableChecks.length > 0 && ctx.hasUI) {
-		await offerFixes(fixableChecks, client, config, ctx);
+		fixedIds = await offerFixes(fixableChecks, client, config, ctx);
+	}
+
+	// `doctor fix`: offer to add the columns roles lack (board write, confirmed).
+	// Without the flag the collapsed vocabulary stays a warning for the agent.
+	if (fixMode && client !== null && config !== null && !("projects" in config) && fieldInfo !== null) {
+		const outcome = await offerBoardNormalization(
+			client, config as SingleProjectConfig, fieldInfo, ctx, "forge doctor",
+		);
+		if (outcome === "applied") fixedIds.add("column-mapping");
+	}
+
+	// Whatever is still broken goes to the agent for per-check fix suggestions.
+	const remaining = failed.filter((c) => !fixedIds.has(c.id));
+	if (remaining.length > 0) {
+		const single = config !== null && !("projects" in config)
+			? (config as SingleProjectConfig)
+			: null;
+		pi.sendMessage(
+			{
+				content: [{
+					type: "text",
+					text: buildDoctorSuggestionPrompt(remaining, single, fieldInfo),
+				}],
+			},
+			{ triggerTurn: true, deliverAs: "nextTurn" },
+		);
 	}
 }
 
@@ -705,14 +748,15 @@ async function checkToolAvailable(
 	}
 }
 
-/** Offer to fix fixable checks one by one, with confirmation. */
+/** Offer to fix fixable checks one by one, with confirmation. Returns fixed ids. */
 async function offerFixes(
 	fixableChecks: DoctorCheck[],
 	client: ForgeGitHubClient | null,
 	config: ForgeConfig | null,
 	ctx: ExtensionCommandContext,
-): Promise<void> {
-	if (client === null || config === null || "projects" in config) return;
+): Promise<Set<string>> {
+	const fixedIds = new Set<string>();
+	if (client === null || config === null || "projects" in config) return fixedIds;
 
 	for (const check of fixableChecks) {
 		if (check.id === "board-field-id" || check.id === "board-options") {
@@ -728,47 +772,21 @@ async function offerFixes(
 				continue;
 			}
 
-			const fixed = updateConfigFromBoard(config, fieldInfo);
+			// Same mapping rules as setup: a collapsed board (Todo/Blocked/
+			// In progress/Done) maps several roles to one column. Name-only
+			// lookup wrote empty ids there — a "fix" that broke the config.
+			const fixed: SingleProjectConfig = {
+				...config,
+				statusFieldId: fieldInfo.fieldId,
+				statusOptions: mapColumns(fieldInfo.options).options,
+			};
 			writeFileSync(
 				join(ctx.cwd, ".forge.toml"),
 				serializeForgeToml(fixed),
 			);
+			fixedIds.add(check.id);
 			ctx.ui.notify(`forge doctor: fixed '${check.description}'.`, "info");
 		}
 	}
-}
-
-/** Update config field_id and status_options from current board state. */
-function updateConfigFromBoard(
-	config: SingleProjectConfig,
-	fieldInfo: { fieldId: string; options: Array<{ id: string; name: string }> },
-): SingleProjectConfig {
-	const updated: SingleProjectConfig = {
-		...config,
-		statusFieldId: fieldInfo.fieldId,
-		statusOptions: resolveStatusOptions(config.statusOptions, fieldInfo.options),
-	};
-	return updated;
-}
-
-/** Resolve status options from board, keeping config as fallback. */
-function resolveStatusOptions(
-	current: SingleProjectConfig["statusOptions"],
-	boardOptions: Array<{ id: string; name: string }>,
-): SingleProjectConfig["statusOptions"] {
-	const byName = new Map(boardOptions.map((o) => [o.name.toLowerCase().replace(/[\s_-]/g, ""), o.id]));
-	const find = (patterns: string[]): string => {
-		for (const p of patterns) {
-			const id = byName.get(p);
-			if (id !== undefined) return id;
-		}
-		return "";
-	};
-	return {
-		backlog: find(["backlog"]),
-		ready: find(["ready"]),
-		inProgress: find(["inprogress"]),
-		inReview: find(["inreview"]),
-		done: find(["done"]),
-	};
+	return fixedIds;
 }

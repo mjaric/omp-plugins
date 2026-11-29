@@ -49,7 +49,9 @@ const SUBCOMMANDS: SubcommandSpec[] = [
 	{ name: "retrospect", description: "LLM retrospective from telemetry (self_improvement)", hint: "", extras: [
 		{ value: "--milestone ", description: "Limit the retrospective to one milestone" },
 	] },
-	{ name: "doctor", description: "Environment + board sync diagnostics", hint: "" },
+	{ name: "doctor", description: "Environment + board sync diagnostics", hint: "[fix]", extras: [
+		{ value: "fix", description: "Offer to add missing Status columns (confirmed board write)" },
+	] },
 	{ name: "guide", description: "Short user manual: loop order, board rules, troubleshooting", hint: "" },
 ];
 

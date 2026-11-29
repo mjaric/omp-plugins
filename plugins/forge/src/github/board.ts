@@ -16,11 +16,15 @@ import {
 } from "./status-vocabulary";
 
 export interface BoardItem {
+	/** Projects v2 item node id — the handle for field-value mutations. */
+	itemId: string;
 	issueNumber: number;
 	title: string;
 	state: "OPEN" | "CLOSED";
 	/** The board's own column label, for display. */
 	status: string;
+	/** The configured option id the card sits in, null when unset. */
+	optionId: string | null;
 	/** Canonical role resolved from the configured option id, for logic. */
 	role: StatusRole | null;
 	slice: string | null;
@@ -112,10 +116,12 @@ function parseProjectNode(node: ProjectNode, options: StatusOptions, repo: strin
 		}
 		const { status, optionId, slice } = extractFields(raw.fieldValues.nodes);
 		items.push({
+			itemId: raw.id,
 			issueNumber: raw.content.number,
 			title: raw.content.title,
 			state: raw.content.state,
 			status,
+			optionId,
 			role: optionId === null ? null : (rolesForOptionId(options, optionId)[0] ?? null),
 			slice,
 			milestone: raw.content.milestone?.title ?? null,
@@ -150,10 +156,19 @@ export async function getBoardState(
 	return parseProjectNode(result.node as ProjectNode, config.statusOptions, config.repo);
 }
 
+/** One Status option; color/description are carried so a field rewrite can
+ * preserve them (the update input requires both on every option). */
+export interface StatusOption {
+	id: string;
+	name: string;
+	color?: string;
+	description?: string;
+}
+
 /** Status single-select field discovered on a project board. */
 export interface StatusFieldInfo {
 	fieldId: string;
-	options: Array<{ id: string; name: string }>;
+	options: StatusOption[];
 }
 
 /** GraphQL query for the Status field of a project board. */
@@ -164,7 +179,7 @@ const FIELDS_QUERY = `
 				fields(first: 50) {
 					nodes {
 						... on ProjectV2FieldCommon { id name }
-						... on ProjectV2SingleSelectField { options { id name } }
+						... on ProjectV2SingleSelectField { options { id name color description } }
 					}
 				}
 			}
@@ -189,7 +204,7 @@ export async function fetchStatusField(
 				nodes: Array<{
 					id?: string;
 					name?: string;
-					options?: Array<{ id: string; name: string }>;
+					options?: StatusOption[];
 				}>;
 			};
 		} | null;
@@ -207,6 +222,68 @@ export async function fetchStatusField(
 		}
 	}
 	return null;
+}
+
+/** One option in a field rewrite: carry `id` to preserve an existing option
+ * (its id, cards and views survive); omit it to create a new option. */
+export interface StatusOptionInput {
+	id?: string;
+	name: string;
+	color: string;
+	description: string;
+}
+
+/**
+ * Rewrite the Status field's option list.
+ *
+ * GitHub replaces the whole list, so callers MUST include every existing
+ * option with its id — omitting one deletes it and clears every card in it.
+ * Returns the field's options afterwards (new ids included).
+ */
+export async function updateStatusOptions(
+	client: ForgeGitHubClient,
+	fieldId: string,
+	options: StatusOptionInput[],
+): Promise<StatusOption[]> {
+	const mutation = `
+		mutation($fieldId: ID!, $options: [ProjectV2SingleSelectFieldOptionInput!]!) {
+			updateProjectV2Field(input: {
+				fieldId: $fieldId, singleSelectOptions: $options
+			}) {
+				projectV2Field {
+					... on ProjectV2SingleSelectField { options { id name color description } }
+				}
+			}
+		}`;
+	const result = await client.graphql<{
+		updateProjectV2Field: {
+			projectV2Field: { options?: StatusOption[] } | null;
+		};
+	}>(mutation, { fieldId, options });
+	return result.updateProjectV2Field.projectV2Field?.options ?? [];
+}
+
+/** Set one card's Status option by item id (no issue lookup needed). */
+export async function setCardOption(
+	client: ForgeGitHubClient,
+	projectId: string,
+	fieldId: string,
+	itemId: string,
+	optionId: string,
+): Promise<void> {
+	const mutation = `
+		mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $value: ProjectV2FieldValue!) {
+			updateProjectV2ItemFieldValue(input: {
+				projectId: $projectId, itemId: $itemId,
+				fieldId: $fieldId, value: $value
+			}) { projectV2Item { id } }
+		}`;
+	await client.graphql(mutation, {
+		projectId,
+		itemId,
+		fieldId,
+		value: { singleSelectOptionId: optionId },
+	});
 }
 
 /** Find the project item id for a given issue number. */

@@ -83,9 +83,8 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge decide <N> <decision text>` | — | Record decision, close issue, report unblocked |
 | `/forge status` | — | One-liner per project (multi-repo) |
 | `/forge round` | TS | Sync board: promote unblocked backlog → Ready, green-CI In progress → In review (undraft), requested-changes In review → back to In progress (rework), merged → Done + local worktree/branch cleanup |
-| `/forge doctor` | — | Diagnose environment + board sync; offer fixes for stale IDs |
+| `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; offer fixes for stale IDs; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards; remaining failures get an agent fix suggestion |
 | `/forge dispatch <N>` | TS + LLM | Verify blockers, move card, emit worker prompt |
-| `/forge decompose <slice>` | LLM | Spec slice → GitHub issues |
 | `/forge decompose <slice>` | LLM | Spec slice → GitHub issues |
 | `/forge review <N>` | LLM | Review PR against acceptance criteria + human review feedback |
 | `/forge thinking-report` | — | Thinking-level telemetry analysis (requires `self_improvement`) |
@@ -228,11 +227,13 @@ src/
 │   ├── tools.ts                # forge_* agent tools (sdlc skill surface)
 │   └── install-skills.ts       # skill template installation for setup
 ├── doctor/
-│   └── doctor.ts               # environment + board sync diagnostics, fix suggestions
+│   ├── doctor.ts               # environment + board sync diagnostics, fix suggestions
+│   ├── board-normalize.ts      # rename-first column plan, card migrations, manual instructions
+│   └── board-fix.ts            # confirmed offer/apply: stale-id remap, field rewrite, card moves
 ├── github/
 │   ├── auth.ts                 # token resolution: hosts.yml → gh CLI → env
 │   ├── client.ts               # shared Octokit instance (REST + GraphQL)
-│   ├── board.ts                # Projects v2: getBoardState, moveCard, addIssueToBoard
+│   ├── board.ts                # Projects v2: getBoardState, moveCard, updateStatusOptions, setCardOption
 │   ├── issue.ts                # blockers, acceptance parsing, linked PR, close
 │   └── pr.ts                   # CI status, review contract assembly
 ├── retrospect/
@@ -273,9 +274,43 @@ Moved to a new computer, or suspect the board changed? Run:
 ```
 
 Checks: `.forge.toml` presence, GitHub auth, gate binaries on PATH, board
-accessible, status field ID currency, and status option IDs against the
-live board. When stale board IDs are detected, forge offers to rewrite
-`.forge.toml` with current values — one confirmation per fix.
+accessible, status field ID currency, every configured option ID against the
+live board **by id** (so a collapsed Todo/Blocked/In progress/Done board is
+validated too), board ownership, and column mapping coverage. Roles sharing
+one column (no visible Ready/In review state) is a **warning**: the loop still
+works internally, but the agent suggestion flow fires so the board owner can
+decide whether to add the missing columns. Columns no role uses (e.g. Blocked)
+are listed in the same note.
+
+### Giving every role a column (`/forge setup`, `/forge doctor fix`)
+
+When roles share one column (e.g. Todo/Blocked/In progress/Done), setup and
+`doctor fix` offer to give each role a dedicated column. The owner confirms
+first; the board may be shared with other repos.
+
+The fix prefers RENAMING over creating: a role whose column name is absent
+claims the column it already uses (Todo becomes Backlog), keeping its id,
+cards and position — so the board's first option stays the default for new
+items, and no duplicate column appears. Only a role with no column to claim
+gets a new option. Stale configured ids (a deleted column) are remapped
+through setup's mapping rules before planning; if the board is already
+canonical, only `.forge.toml` is rewritten and the board is left untouched.
+
+Applying is id-preserving: the field rewrite carries every existing option
+with its id, color and description, so cards, views and other repos' configs
+keep working. Only this repo's `.forge.toml` is rewritten and only this
+repo's cards move. Letter case alone is never rewritten — all matching is
+case-insensitive. Declining prints step-by-step manual instructions instead.
+
+When stale board IDs are detected, forge offers to rewrite `.forge.toml` with
+current values using setup's mapping rules — one confirmation per fix.
+
+The checks themselves are a deterministic script (zero LLM). If any check
+still fails after the fix offers, doctor emits an agent prompt with the
+failing checks, the current config, and the live board options; the agent
+returns one concrete fix suggestion per failed check. Suggestions only —
+board columns and views stay owned by the board owner; the agent does not
+mutate the board or rewrite config unless asked.
 
 ## Deferred to v3
 

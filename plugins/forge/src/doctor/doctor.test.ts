@@ -11,8 +11,11 @@ import {
 	checkBoardExists,
 	checkBoardFieldId,
 	checkBoardOptions,
+	checkColumnMapping,
 	checkProjectOwnership,
+	findMissingOptionIds,
 	findOptionMismatches,
+	buildDoctorSuggestionPrompt,
 	formatDoctorReport,
 	type BoardFieldInfo,
 } from "./doctor";
@@ -201,7 +204,7 @@ describe("doctor checkBoardOptions", () => {
 		expect(check.severity).toBe("ok");
 	});
 
-	it("returns warning with mismatch detail when options differ", () => {
+	it("errors with mismatch detail when a configured id no longer exists", () => {
 		const config = makeConfig({
 			statusOptions: {
 				backlog: "OLD",
@@ -212,7 +215,7 @@ describe("doctor checkBoardOptions", () => {
 			},
 		});
 		const check = checkBoardOptions(makeMatchingFieldInfo(), config);
-		expect(check.severity).toBe("warning");
+		expect(check.severity).toBe("error");
 		expect(check.fixable).toBe(true);
 		expect(check.detail).toContain("backlog");
 	});
@@ -257,6 +260,22 @@ describe("doctor formatDoctorReport", () => {
 		const text = formatDoctorReport(report);
 		expect(text).toContain("Auto-fixable");
 	});
+
+	it("shows the column-mapping detail when the vocabulary is collapsed", () => {
+		const report = assembleReport([
+			{
+				id: "column-mapping",
+				description: "Column mapping coverage",
+				severity: "warning",
+				category: "config",
+				detail: "roles share one column: backlog, ready, inReview",
+				fixable: false,
+			},
+		]);
+		const text = formatDoctorReport(report);
+		expect(text).toContain("roles share one column");
+		expect(text).toContain("!");
+	});
 });
 
 describe("doctor checkProjectOwnership", () => {
@@ -288,5 +307,134 @@ describe("doctor checkProjectOwnership", () => {
 		expect(check.detail).toContain("organization");
 		expect(check.detail).toContain("mjaric/smith");
 		expect(check.detail).toContain("/forge setup");
+	});
+});
+
+/** A four-column board: backlog, ready and in review share the Todo column. */
+function makeCollapsedFieldInfo(): BoardFieldInfo {
+	return {
+		fieldId: "FID_test",
+		options: [
+			{ id: "opt_todo", name: "Todo" },
+			{ id: "opt_blocked", name: "Blocked" },
+			{ id: "opt_progress", name: "In progress" },
+			{ id: "opt_done", name: "Done" },
+		],
+	};
+}
+
+function makeCollapsedConfig(): SingleProjectConfig {
+	return makeConfig({
+		statusOptions: {
+			backlog: "opt_todo",
+			ready: "opt_todo",
+			inProgress: "opt_progress",
+			inReview: "opt_todo",
+			done: "opt_done",
+		},
+	});
+}
+
+describe("doctor findMissingOptionIds", () => {
+	it("returns empty when every configured id exists on the board", () => {
+		expect(
+			findMissingOptionIds(makeCollapsedConfig().statusOptions, makeCollapsedFieldInfo()),
+		).toHaveLength(0);
+	});
+
+	it("detects a rotated id on a collapsed board where name lookup finds nothing", () => {
+		const config = makeCollapsedConfig();
+		config.statusOptions.ready = "ROTATED";
+		const missing = findMissingOptionIds(config.statusOptions, makeCollapsedFieldInfo());
+		expect(missing).toEqual(["ready: 'ROTATED'"]);
+	});
+});
+
+describe("doctor checkBoardOptions id existence", () => {
+	it("ok for a valid collapsed-board mapping (no Backlog/Ready/In review columns)", () => {
+		const check = checkBoardOptions(makeCollapsedFieldInfo(), makeCollapsedConfig());
+		expect(check.severity).toBe("ok");
+		expect(check.fixable).toBe(false);
+	});
+
+	it("error when a configured id no longer exists, even without a name match", () => {
+		const config = makeCollapsedConfig();
+		config.statusOptions.backlog = "GONE";
+		config.statusOptions.ready = "GONE";
+		config.statusOptions.inReview = "GONE";
+		const check = checkBoardOptions(makeCollapsedFieldInfo(), config);
+		expect(check.severity).toBe("error");
+		expect(check.fixable).toBe(true);
+		expect(check.detail).toContain("GONE");
+		expect(check.detail).toContain("card moves will fail");
+	});
+});
+
+describe("doctor checkColumnMapping", () => {
+	it("warns on a collapsed board: unused column and shared roles", () => {
+		const check = checkColumnMapping(makeCollapsedFieldInfo(), makeCollapsedConfig());
+		expect(check.id).toBe("column-mapping");
+		expect(check.severity).toBe("warning");
+		expect(check.detail).toContain("columns no role uses: Blocked");
+		expect(check.detail).toContain("roles share one column: backlog, ready, inReview");
+	});
+
+	it("reports full coverage on a five-column board", () => {
+		const check = checkColumnMapping(makeMatchingFieldInfo(), makeConfig());
+		expect(check.severity).toBe("ok");
+		expect(check.detail).toContain("every column used");
+	});
+
+	it("degrades gracefully when the board is unreachable", () => {
+		const check = checkColumnMapping(null, makeConfig());
+		expect(check.severity).toBe("ok");
+		expect(check.detail).toContain("Cannot verify");
+	});
+});
+
+describe("doctor buildDoctorSuggestionPrompt", () => {
+	it("includes every failing check with severity and detail", () => {
+		const failed: DoctorCheck[] = [
+			{
+				id: "board-options",
+				description: "Status option IDs match board",
+				severity: "error",
+				category: "github",
+				detail: "option id(s) no longer on the board: ready: 'GONE'",
+				fixable: true,
+			},
+			{
+				id: "binary-cargo",
+				description: "Tool 'cargo' is installed",
+				severity: "error",
+				category: "local",
+				detail: "'cargo' not found on PATH.",
+				fixable: false,
+			},
+		];
+		const prompt = buildDoctorSuggestionPrompt(failed, makeConfig(), makeCollapsedFieldInfo());
+		expect(prompt).toContain("board-options");
+		expect(prompt).toContain("binary-cargo");
+		expect(prompt).toContain("ready: 'GONE'");
+		expect(prompt).toContain("Todo (opt_todo)");
+		expect(prompt).toContain("Suggestions only");
+		expect(prompt).toContain("one suggestion per check");
+	});
+
+	it("works without config or board data", () => {
+		const failed: DoctorCheck[] = [
+			{
+				id: "config-exists",
+				description: ".forge.toml exists",
+				severity: "error",
+				category: "local",
+				detail: "No .forge.toml found. Run `/forge setup`.",
+				fixable: false,
+			},
+		];
+		const prompt = buildDoctorSuggestionPrompt(failed, null, null);
+		expect(prompt).toContain("config-exists");
+		expect(prompt).not.toContain("## .forge.toml");
+		expect(prompt).not.toContain("## Live board");
 	});
 });

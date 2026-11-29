@@ -5,6 +5,8 @@ import type { BoardItem } from "../github/board";
 /** Helper: make a board item. */
 function makeItem(number: number, status: string): BoardItem {
 	return {
+		itemId: `PVTI_${number}`,
+		optionId: null,
 		issueNumber: number,
 		title: `Issue ${number}`,
 		state: "CLOSED",

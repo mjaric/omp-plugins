@@ -15,6 +15,7 @@
 import type { SingleProjectConfig, StatusOptions } from "../config/forge-toml";
 import type { StatusFieldInfo } from "../github/board";
 import { ownershipMatches, type ProjectOwnership } from "../github/projects";
+import { rolesForOptionId, type StatusRole } from "../github/status-vocabulary";
 import { resolveGhToken } from "../github/auth";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -162,7 +163,7 @@ export function checkBoardFieldId(
 		severity: matches ? "ok" : "warning",
 		detail: matches
 			? "Status field ID is current."
-			: `Config has '${config.statusFieldId}' but board has '${fieldInfo.fieldId}'. Board may have been reconstruišened.`,
+			: `Config has '${config.statusFieldId}' but board has '${fieldInfo.fieldId}'. Board may have been recreated.`,
 		fixable: matches ? false : true,
 	};
 }
@@ -176,8 +177,8 @@ function normalizeName(name: string): string {
 const STATUS_NAME_PATTERNS: Record<keyof StatusOptions, string[]> = {
 	backlog: ["backlog"],
 	ready: ["ready"],
-	inProgress: ["inprogress", "inprogress"],
-	inReview: ["inreview", "inreview"],
+	inProgress: ["inprogress"],
+	inReview: ["inreview"],
 	done: ["done"],
 };
 
@@ -197,17 +198,27 @@ export function checkBoardOptions(
 		};
 	}
 
+	const missing = findMissingOptionIds(config.statusOptions, fieldInfo);
 	const mismatches = findOptionMismatches(config.statusOptions, fieldInfo);
-	const allMatch = mismatches.length === 0;
+	const allMatch = missing.length === 0 && mismatches.length === 0;
 
 	return {
 		id: "board-options",
 		description: "Status option IDs match board",
 		category: "github",
-		severity: allMatch ? "ok" : "warning",
+		severity: missing.length > 0 ? "error" : allMatch ? "ok" : "warning",
 		detail: allMatch
 			? "All status option IDs are current."
-			: `${mismatches.length} option(s) mismatched: ${mismatches.join(", ")}. Board options may have been recreated.`,
+			: [
+					missing.length > 0
+						? `option id(s) no longer on the board: ${missing.join(", ")} — card moves will fail.`
+						: "",
+					mismatches.length > 0
+						? `${mismatches.length} option(s) mismatched: ${mismatches.join(", ")}. Board options may have been recreated.`
+						: "",
+				]
+					.filter((s) => s.length > 0)
+					.join(" "),
 		fixable: !allMatch,
 	};
 }
@@ -243,6 +254,25 @@ export function checkProjectOwnership(
 	};
 }
 
+/** Roles in config order, for iterating status_options. */
+const STATUS_ROLES: StatusRole[] = ["backlog", "ready", "inProgress", "inReview", "done"];
+
+/** Find configured option ids that no longer exist on the board (by id). */
+export function findMissingOptionIds(
+	configOptions: StatusOptions,
+	fieldInfo: StatusFieldInfo,
+): string[] {
+	const boardIds = new Set(fieldInfo.options.map((o) => o.id));
+	const missing: string[] = [];
+	for (const role of STATUS_ROLES) {
+		const id = configOptions[role];
+		if (!boardIds.has(id)) {
+			missing.push(`${role}: '${id}'`);
+		}
+	}
+	return missing;
+}
+
 /** Find which status options in config don't match the board. */
 export function findOptionMismatches(
 	configOptions: StatusOptions,
@@ -254,24 +284,66 @@ export function findOptionMismatches(
 		boardByName.set(normalizeName(opt.name), opt.id);
 	}
 
-	const checks: Array<[keyof StatusOptions, string]> = [
-		["backlog", configOptions.backlog],
-		["ready", configOptions.ready],
-		["inProgress", configOptions.inProgress],
-		["inReview", configOptions.inReview],
-		["done", configOptions.done],
-	];
-
-	for (const [key, configId] of checks) {
-		const patterns = STATUS_NAME_PATTERNS[key];
+	for (const role of STATUS_ROLES) {
+		const configId = configOptions[role];
+		const patterns = STATUS_NAME_PATTERNS[role];
 		const boardId = patterns
 			.map((p) => boardByName.get(p))
 			.find((id) => id !== undefined);
 		if (boardId !== undefined && boardId !== configId) {
-			mismatches.push(`${key}: '${configId}' → '${boardId}'`);
+			mismatches.push(`${role}: '${configId}' → '${boardId}'`);
 		}
 	}
 	return mismatches;
+}
+
+/**
+ * Check 8: Column mapping coverage.
+ *
+ * Mirrors the setup warnings: columns no role uses (e.g. Blocked, which forge
+ * computes from issue relations, never from a column) and roles sharing one
+ * column. A collapsed vocabulary works internally but leaves the board with
+ * no visible Ready/In review state — a warning, so the agent suggestion flow
+ * fires and the owner can decide whether to add the missing columns.
+ */
+export function checkColumnMapping(
+	fieldInfo: StatusFieldInfo | null,
+	config: SingleProjectConfig,
+): DoctorCheck {
+	const base = {
+		id: "column-mapping",
+		description: "Column mapping coverage",
+		category: "config" as const,
+		fixable: false,
+	};
+	if (fieldInfo === null) {
+		return { ...base, severity: "ok", detail: "Cannot verify — board not accessible." };
+	}
+	const notes: string[] = [];
+	const unused = fieldInfo.options.filter(
+		(o) => rolesForOptionId(config.statusOptions, o.id).length === 0,
+	);
+	if (unused.length > 0) {
+		notes.push(`columns no role uses: ${unused.map((o) => o.name).join(", ")}`);
+	}
+	const byId = new Map<string, StatusRole[]>();
+	for (const role of STATUS_ROLES) {
+		const id = config.statusOptions[role];
+		const roles = byId.get(id);
+		if (roles === undefined) byId.set(id, [role]);
+		else roles.push(role);
+	}
+	for (const roles of byId.values()) {
+		if (roles.length > 1) {
+			notes.push(`roles share one column: ${roles.join(", ")}`);
+		}
+	}
+	const collapsed = [...byId.values()].some((roles) => roles.length > 1);
+	return {
+		...base,
+		severity: collapsed ? "warning" : "ok",
+		detail: notes.length > 0 ? notes.join("; ") : "One role per column; every column used.",
+	};
 }
 
 // --- Report assembly ---
@@ -298,7 +370,9 @@ export function formatDoctorReport(report: DoctorReport): string {
 			: check.severity === "warning" ? "!"
 			: "✓";
 		lines.push(`  [${icon}] ${check.description}`);
-		if (check.severity !== "ok") {
+		// The column-mapping check is informational: its detail (unused columns,
+		// shared roles) is the point, so it prints even when severity is ok.
+		if (check.severity !== "ok" || check.id === "column-mapping") {
 			lines.push(`      → ${check.detail}`);
 			if (check.fixable) {
 				lines.push("      → Auto-fixable.");
@@ -309,6 +383,50 @@ export function formatDoctorReport(report: DoctorReport): string {
 	lines.push("");
 	lines.push(
 		`${report.passed} passed, ${report.warnings} warnings, ${report.errors} errors`,
+	);
+	return lines.join("\n");
+}
+
+/**
+ * Prompt for the agent: one fix suggestion per failing doctor check.
+ *
+ * Doctor itself stays a deterministic script; the LLM only advises. Board
+ * schema (columns, views) belongs to the board owner — the agent suggests,
+ * it does not mutate the board or rewrite config without being asked.
+ */
+export function buildDoctorSuggestionPrompt(
+	failed: DoctorCheck[],
+	config: SingleProjectConfig | null,
+	fieldInfo: StatusFieldInfo | null,
+): string {
+	const lines: string[] = [
+		"`/forge doctor` found problems. For EACH failing check below, give a concrete",
+		"fix suggestion: exact command, config edit, or board-UI step. Suggestions only —",
+		"do not apply fixes, rewrite .forge.toml, or mutate the board unless asked.",
+		"Board columns and views belong to the board owner; forge only maps them.",
+		"",
+		"## Failing checks",
+	];
+	for (const check of failed) {
+		lines.push(`- [${check.severity}] ${check.id} — ${check.description}`);
+		lines.push(`  ${check.detail}`);
+	}
+	if (config !== null) {
+		lines.push("", "## .forge.toml (current)");
+		lines.push(`repo: ${config.repo}, project_id: ${config.projectId}`);
+		lines.push(`status_field_id: ${config.statusFieldId}`);
+		lines.push(`status_options: ${JSON.stringify(config.statusOptions)}`);
+		lines.push(`gate: ${config.gate.join("; ")}`);
+	}
+	if (fieldInfo !== null) {
+		lines.push("", "## Live board Status options");
+		for (const opt of fieldInfo.options) {
+			lines.push(`- ${opt.name} (${opt.id})`);
+		}
+	}
+	lines.push(
+		"",
+		"Report one suggestion per check, ordered by severity (errors first).",
 	);
 	return lines.join("\n");
 }

@@ -325,15 +325,15 @@ describe("capDispatchable", () => {
 describe("summarizeMilestones", () => {
 	it("skips items without a milestone", () => {
 		const summaries = summarizeMilestones([
-			{ issueNumber: 1, title: "t", state: "OPEN", status: "Backlog", role: "backlog", slice: null, milestone: null },
+			{ itemId: "PVTI_1", optionId: "opt_backlog", issueNumber: 1, title: "t", state: "OPEN", status: "Backlog", role: "backlog", slice: null, milestone: null },
 		]);
 		expect(summaries).toEqual([]);
 	});
 
 	it("marks a milestone complete only when it has done items and no open ones", () => {
 		const summaries = summarizeMilestones([
-			{ issueNumber: 1, title: "t", state: "CLOSED", status: "Done", role: "done", slice: null, milestone: "M" },
-			{ issueNumber: 2, title: "t", state: "CLOSED", status: "Done", role: "done", slice: null, milestone: "M" },
+			{ itemId: "PVTI_1", optionId: "opt_done", issueNumber: 1, title: "t", state: "CLOSED", status: "Done", role: "done", slice: null, milestone: "M" },
+			{ itemId: "PVTI_2", optionId: "opt_done", issueNumber: 2, title: "t", state: "CLOSED", status: "Done", role: "done", slice: null, milestone: "M" },
 		]);
 		expect(summaries).toEqual([{ name: "M", open: 0, done: 2, complete: true }]);
 	});

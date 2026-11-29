@@ -14,13 +14,16 @@ Forge — short user manual
 THE LOOP (in order)
   setup        once per repo: discover the Projects v2 board, detect the stack's
                gate, write .forge.toml, install sdlc + forge-retrospect skills.
-               Read its warnings: they name any column it had to guess.
+               Offers to add missing Status columns (confirmed); declining
+               prints manual steps. Read its warnings: they name guessed columns.
   round        sync the board (promote unblocked; green-CI In progress -> In review;
                merged PRs -> Done)
   promote      move unblocked, ready issues Backlog -> Ready
   dispatch N   verify blockers, card -> In progress, print the worker prompt
   review N     LLM: review a PR against the issue's acceptance criteria
   retrospect   after a milestone: findings + improvements (opt-in)
+  doctor [fix] diagnose config vs board; fix offers to add missing columns
+               (existing option ids preserved), rewrite config, move this repo's cards
   Autopilot    "run a round" / "pokreni petlju" runs one sdlc-skill round;
                repeat under /loop for continuous rounds
 
@@ -54,7 +57,8 @@ READING /forge plan
 TROUBLESHOOTING
   .forge.toml not found     run setup in the repo (once per repo)
   auth errors               gh auth login or GH_TOKEN; doctor checks
-  stale board ids           doctor offers to rewrite .forge.toml
+  stale board ids           doctor offers to rewrite .forge.toml; remaining
+                            failures get an agent fix suggestion per check
   issue stuck in Backlog    check "blocked by" links, then the readiness mode:
                             acceptance section, or the ready_label
   wrong gate after setup    setup detects Cargo.toml / bun.lock / package.json /

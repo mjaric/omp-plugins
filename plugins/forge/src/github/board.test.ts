@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { fetchStatusField, getBoardState, moveCard } from "./board";
+import { fetchStatusField, getBoardState, moveCard, setCardOption, updateStatusOptions } from "./board";
 import type { SingleProjectConfig } from "../config/forge-toml";
 import type { ForgeGitHubClient } from "./client";
 
@@ -308,5 +308,64 @@ describe("board.fetchStatusField", () => {
 		const client = mockClient({ default: { node: null } });
 
 		expect(await fetchStatusField(client, "PVT_gone")).toBeNull();
+	});
+});
+
+describe("board.updateStatusOptions", () => {
+	it("sends every existing option with its id plus the new ones", async () => {
+		const client = mockClient({
+			default: {
+				updateProjectV2Field: {
+					projectV2Field: {
+						options: [
+							{ id: "opt_todo", name: "Todo" },
+							{ id: "new_ready", name: "Ready" },
+						],
+					},
+				},
+			},
+		});
+
+		const after = await updateStatusOptions(client, "PVTSSF_test", [
+			{ id: "opt_todo", name: "Todo", color: "GRAY", description: "" },
+			{ name: "Ready", color: "GREEN", description: "" },
+		]);
+
+		expect(after.map((o) => o.id)).toEqual(["opt_todo", "new_ready"]);
+		const call = graphqlCalls[0];
+		expect(call?.query).toContain("updateProjectV2Field");
+		expect(call?.variables).toMatchObject({
+			fieldId: "PVTSSF_test",
+			options: [
+				{ id: "opt_todo", name: "Todo", color: "GRAY", description: "" },
+				{ name: "Ready", color: "GREEN", description: "" },
+			],
+		});
+	});
+
+	it("returns empty when the field payload is missing", async () => {
+		const client = mockClient({
+			default: { updateProjectV2Field: { projectV2Field: null } },
+		});
+		expect(await updateStatusOptions(client, "F", [])).toEqual([]);
+	});
+});
+
+describe("board.setCardOption", () => {
+	it("updates the item field value by item id", async () => {
+		const client = mockClient({
+			update: { updateProjectV2ItemFieldValue: { projectV2Item: { id: "PVTI_9" } } },
+		});
+
+		await setCardOption(client, "PVT_test123", "PVTSSF_test", "PVTI_9", "new_ready");
+
+		const call = graphqlCalls[0];
+		expect(call?.query).toContain("updateProjectV2ItemFieldValue");
+		expect(call?.variables).toMatchObject({
+			projectId: "PVT_test123",
+			itemId: "PVTI_9",
+			fieldId: "PVTSSF_test",
+			value: { singleSelectOptionId: "new_ready" },
+		});
 	});
 });

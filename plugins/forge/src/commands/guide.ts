@@ -19,8 +19,10 @@ THE LOOP (in order)
   round        sync the board (promote unblocked; green-CI In progress -> In review;
                merged PRs -> Done)
   promote      move unblocked, ready issues Backlog -> Ready
-  dispatch N   verify blockers, card -> In progress, print the worker prompt
-  review N     LLM: review a PR against the issue's acceptance criteria
+  dispatch N   verify blockers, card -> In progress; main agent spawns the worker
+               subagent (isolated worktree) and only orchestrates
+  review N     main agent spawns a slow-role reviewer subagent: runs tests, attacks
+               acceptance coverage + doc drift; findings route back to the worker
   retrospect   after a milestone: findings + improvements (opt-in)
   doctor [fix] diagnose config vs board; fix offers to add missing columns
                (existing option ids preserved), rewrite config, move this repo's cards

@@ -24,8 +24,10 @@ spec  ──decompose──▶  issues (milestone = slice)
 ```
 
 Most operations run in TypeScript (GitHub SDK calls, board sync, blocker checks) — **zero LLM
-tokens for mechanical work**. The LLM is invoked only for reasoning tasks: decompose (spec
-→ issues), dispatch (code writing), and review (diff analysis).
+tokens for mechanical work**. LLM judgment runs in subagents: workers implement (TDD, docs kept
+in sync), reviewers review (`@slow` role: runs tests, attacks acceptance coverage, checks doc
+drift). The main agent only orchestrates — spawns, supervises, steers errors, retains insights
+for future sessions, and keeps you informed.
 
 ## Board rules (what forge checks, zero LLM)
 
@@ -88,9 +90,9 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge status` | — | One-liner per project (multi-repo) |
 | `/forge round` | TS | Sync board: promote unblocked backlog → Ready, green-CI In progress → In review (undraft), requested-changes In review → back to In progress (rework), merged → Done + local worktree/branch cleanup |
 | `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; offer fixes for stale IDs; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards; remaining failures get an agent fix suggestion |
-| `/forge dispatch <N>` | TS + LLM | Verify blockers, move card, emit worker prompt |
+| `/forge dispatch <N>` | TS + LLM | Verify blockers, move card, emit orchestrator contract — main agent spawns the worker subagent |
 | `/forge decompose <slice>` | LLM | Spec slice → GitHub issues |
-| `/forge review <N>` | LLM | Review PR against acceptance criteria + human review feedback |
+| `/forge review <N>` | LLM | Emit reviewer contract — main agent spawns a slow-role reviewer (runs tests, attacks acceptance coverage + doc drift) |
 | `/forge thinking-report` | — | Thinking-level telemetry analysis (requires `self_improvement`) |
 | `/forge retrospect [--milestone N]` | — | Milestone retrospective: findings + recommendations (requires `self_improvement`) |
 
@@ -110,11 +112,15 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 Setup copies two skill templates into `<repo>/.omp/skills/` — the project owns them afterwards:
 
 - **`sdlc`** — one round per activation: `forge_sync` → `forge_plan` → dispatch up
-  to 4 TDD workers via `task` (isolated worktrees) → review PRs via the bundled
-  `reviewer` agent → report and yield. Repetition comes from `/loop` (or the user
-  re-asking); the skill never loops internally. Stops a round at milestone
-  completion, an idle board, or `needs-decision` issues. Project corrections live
-  in `.omp/skills/sdlc/rules/`; learned context in `.omp/skills/sdlc/references/`.
+  to 4 TDD workers via `task` (isolated worktrees) → review PRs via the forge
+  `reviewer` agent (`@slow` role: reads code, runs tests, attacks acceptance
+  coverage, checks docs vs implementation) → report and yield. The main agent
+  orchestrates only: it steers erring subagents, retains durable insights
+  (`retain`/`learn`), and keeps the user informed. Repetition comes from `/loop`
+  (or the user re-asking); the skill never loops internally. Stops a round at
+  milestone completion, an idle board, or `needs-decision` issues. Project
+  corrections live in `.omp/skills/sdlc/rules/`; learned context in
+  `.omp/skills/sdlc/references/`.
 - **`forge-retrospect`** — milestone self-improvement: reads the `/forge retrospect` analysis
   and proposes improvements as reviewable diffs to sdlc rules/references, helper scripts, and
   new omp agents/roles. Nothing is applied without your approval.
@@ -245,6 +251,8 @@ src/
 └── telemetry/
     ├── types.ts                # ThinkingTelemetryEntry, pattern types
     └── telemetry.ts            # turn_end handler, analysis, report formatting
+agents/
+└── reviewer.md                 # forge reviewer agent (@slow): runs tests, acceptance attack, doc drift
 templates/
 ├── sdlc-skill/                 # loop orchestration skill (+ rules/, references/)
 └── retrospect-skill/           # self-improvement skill

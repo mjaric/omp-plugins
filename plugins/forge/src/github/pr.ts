@@ -219,6 +219,36 @@ export function formatReviewContract(contract: ReviewContract, feedback?: Review
 	return lines.join("\n");
 }
 
+/**
+ * Wrap a review contract into an orchestrator instruction: spawn ONE
+ * read-only reviewer subagent on the `slow` role. The reviewer reads the
+ * code, runs the tests, and attacks acceptance coverage and doc drift.
+ */
+export function buildReviewerPrompt(contractStr: string, prNumber: number | null): string {
+	return [
+		"You are the orchestrator for this review — do NOT review the diff yourself.",
+		"Spawn ONE reviewer subagent via `task`: `agent: \"reviewer\"` (routes through the",
+		"`slow` model role), `task` = the review assignment below. Reviewers are read-only;",
+		"findings come back to you — route them to the worker, never patch them yourself.",
+		"Record durable insights with `retain`/`learn`; keep the user informed.",
+		"",
+		"--- Review assignment ---",
+		contractStr,
+		"",
+		`Fetch the diff via \`pr://${prNumber ?? "<issue>"}/diff/all\` and work the PR branch`,
+		"read-only (`git fetch origin <branch>`, then read files at FETCH_HEAD). Check:",
+		"- Every acceptance criterion has a real, meaningful test — not a tautology.",
+		"- Run the tests on the PR branch and report the actual results.",
+		"- Attack the acceptance criteria: name requirement behaviors the diff does NOT",
+		"  cover; the written criteria may under-cover the requirement.",
+		"- Docs vs implementation: every doc the change makes stale (README, AGENTS.md,",
+		"  docs/, changelog) must be updated in the same PR; report each drift.",
+		"- No stubs, placeholders, or bypassed invariants.",
+		"- Address every item under Human review feedback above.",
+		"Report findings by severity. Clean → recommend merge (the human merges).",
+	].join("\n");
+}
+
 /** Full contract plus resolved PR number and human feedback. */
 export interface FullReviewContract extends ReviewContract {
 	pr: number | null;

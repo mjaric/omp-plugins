@@ -4,8 +4,8 @@
  *   board     — render board table grouped by Status
  *   plan      — query-only round plan: dispatchable / blocked / reviewable / milestones
  *   decompose — LLM: create issues from spec slice
- *   dispatch  — verify blockers + move card + emit worker prompt
- *   review    — LLM: review PR against acceptance criteria
+ *   dispatch  — verify blockers + move card + emit orchestrator worker contract
+ *   review    — emit orchestrator reviewer contract (slow-role reviewer)
  *   decide    — record decision, close issue, report unblocked
  *   round     — sync board: promote unblocked → Ready, merged → Done
  *   promote   — find unblocked + acceptance-complete → move to Ready
@@ -27,9 +27,9 @@ import {
 } from "../github/projects";
 import type { SingleProjectConfig, ForgeConfig } from "../config/forge-toml";
 import { getBlockers, getAcceptanceStatus, closeIssueWithComment } from "../github/issue";
-import { assembleReviewContract, formatReviewContract } from "../github/pr";
+import { assembleReviewContract, buildReviewerPrompt, formatReviewContract } from "../github/pr";
 import { buildForgePlan, formatForgePlan } from "../loop/plan";
-import { dispatchIssue } from "../loop/dispatch";
+import { dispatchIssue, orchestratorDispatchPrompt } from "../loop/dispatch";
 import { syncBoard, formatSyncReport } from "../loop/round";
 import { resolveForge, resolveProjectConfig } from "../loop/resolve";
 import { installSkillTemplates, formatSkillInstallReport } from "../loop/install-skills";
@@ -253,7 +253,7 @@ async function cmdDecide(args: string[], ctx: ExtensionCommandContext): Promise<
 	if (ctx.hasUI) ctx.ui.notify(`forge decide: closed #${issueNum} with decision.${unblockedMsg} Run \`/forge promote\` to move them to Ready.`, "info");
 }
 
-// --- /forge dispatch <N> (TS verify + LLM worker prompt) ---
+// --- /forge dispatch <N> (TS verify + orchestrator worker contract) ---
 
 async function cmdDispatch(
 	args: string[], pi: ExtensionAPI, ctx: ExtensionCommandContext,
@@ -280,10 +280,15 @@ async function cmdDispatch(
 	}
 
 	pi.sendMessage(
-		{ content: [{ type: "text", text: result.prompt }] },
+		{ content: [{ type: "text", text: orchestratorDispatchPrompt(result.prompt) }] },
 		{ triggerTurn: true, deliverAs: "nextTurn" },
 	);
-	if (ctx.hasUI) ctx.ui.notify(`forge dispatch: #${issueNum} moved to In progress, worker prompt emitted.`, "info");
+	if (ctx.hasUI) {
+		ctx.ui.notify(
+			`forge dispatch: #${issueNum} moved to In progress, worker contract emitted — main agent orchestrates.`,
+			"info",
+		);
+	}
 }
 
 // --- /forge round (TS orchestrates; LLM for dispatch + review) ---
@@ -302,7 +307,7 @@ async function cmdRound(ctx: ExtensionCommandContext): Promise<void> {
 	if (ctx.hasUI) ctx.ui.notify(text, "info");
 }
 
-// --- /forge review <N> (LLM) ---
+// --- /forge review <N> (orchestrator reviewer contract, slow role) ---
 
 async function cmdReview(
 	args: string[], pi: ExtensionAPI, ctx: ExtensionCommandContext,
@@ -325,24 +330,18 @@ async function cmdReview(
 	const full = await assembleReviewContract(client, config.repo, num);
 	const contractStr = formatReviewContract(full, full.feedback);
 
-	const prompt = [
-		`Review the change for issue/pr #${num} against its acceptance criteria.`,
-		"",
-		contractStr,
-		"",
-		`Fetch the diff via \`pr://${full.pr ?? num}/diff/all\` and check:`,
-		"- Does every acceptance criterion have a real test?",
-		"- Zero-warnings gate (all gate commands pass)?",
-		"- Anti-patterns: no stubs, no placeholders, no bypass of invariants.",
-		"- Address every item under Human review feedback above.",
-		"Report findings by severity. Clean → recommend merge.",
-	].join("\n");
+	const prompt = buildReviewerPrompt(contractStr, full.pr ?? num);
 
 	pi.sendMessage(
 		{ content: [{ type: "text", text: prompt }] },
 		{ triggerTurn: true, deliverAs: "nextTurn" },
 	);
-	if (ctx.hasUI) ctx.ui.notify(`forge review: emitted review prompt for #${num}.`, "info");
+	if (ctx.hasUI) {
+		ctx.ui.notify(
+			`forge review: reviewer contract for #${num} emitted — main agent orchestrates.`,
+			"info",
+		);
+	}
 }
 
 // --- /forge decompose <slice> (LLM) ---

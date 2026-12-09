@@ -19,10 +19,10 @@ merges, and approval of process changes.
 | Actor | Type | Responsibility | May change | Never does |
 |---|---|---|---|---|
 | **Product owner** (human) | Human | Owns the spec; answers `needs-decision` issues; merges PRs; approves process changes | Spec, decisions, `main` (via merge), process rules | Writes code in the loop |
-| **Orchestrator** (`sdlc` skill, lead agent) | LLM agent | Runs one round per activation: sync → plan → dispatch (≤4 workers) → review → report; stops a round on milestone/idle/decision; repetition comes from `/loop` or the user | Board transitions via forge tools; spawns workers/reviewers | Guesses past a decision; merges; calls `gh` for board logic; loops internally |
+| **Orchestrator** (`sdlc` skill, lead agent) | LLM agent | Runs one round per activation: sync → plan → dispatch (≤4 workers) → review → report; never implements or reviews in-session — spawns subagents, steers their errors, retains durable insights (`retain`/`learn`), keeps the user informed; stops a round on milestone/idle/decision; repetition comes from `/loop` or the user | Board transitions via forge tools; spawns workers/reviewers | Writes code or reviews diffs itself; guesses past a decision; merges; calls `gh` for board logic; loops internally |
 | **Decomposer** (`/forge decompose`) | LLM task | Turns a spec slice into GitHub issues with written acceptance criteria (test names) and blockers | Issues + acceptance checklists | Implementation |
-| **Worker** (`task` agent, isolated worktree) | LLM agent | TDD implementation of one issue: failing tests first, gate passes, draft PR `Fixes #N` | Own branch `impl/N-<title-slug>` only | Touches `main`; skips the gate; opens non-draft PRs |
-| **Reviewer** (`reviewer` agent) | LLM agent | Checks the diff against the acceptance contract; reports findings by severity | Nothing — read-only | Approves merges |
+| **Worker** (`task` agent, isolated worktree) | LLM agent | TDD implementation of one issue: failing tests first, gate passes, docs the change makes stale updated in the same PR, draft PR `Fixes #N` | Own branch `impl/N-<title-slug>` only | Touches `main`; skips the gate; leaves docs stale; opens non-draft PRs |
+| **Reviewer** (forge `reviewer` agent, `@slow` role) | LLM agent | Reads the code, runs the tests, checks the diff against the acceptance contract, attacks acceptance coverage (requirement behaviors the diff misses), checks docs vs implementation; reports findings by severity | Nothing — read-only for source | Approves merges; edits code |
 | **Retrospective agent** (`forge-retrospect` skill) | LLM agent | Turns milestone data + telemetry into proposed improvements (diffs to rules/references/scripts/agents) | Proposals only | Applies anything without approval |
 | **Forge core** (plugin TypeScript) | Deterministic machinery | Board state, blocker checks, promotions, dispatch verification, CI status, review contract assembly, auth, doctor | Board card moves — strictly per rules | Anything requiring judgment |
 
@@ -202,6 +202,7 @@ else.
 | **Review-visibility gate** | Forge core (rule) | An In progress issue with a linked green-CI PR moves to In review and its draft PR is undrafted; forge never merges |
 | **Quality gate** | Worker + CI | Configured `gate` commands pass with zero warnings before a PR exists |
 | **Review gate** | Reviewer agent | Every acceptance criterion has a real test; no stubs/placeholders |
+| **Documentation gate** | Worker + Reviewer | Docs the change makes stale (README, AGENTS.md, docs/, changelog) are updated in the same PR; the reviewer reports each drift |
 | **Merge gate** | **Human** | Forge never merges or pushes to main; a PR waits for the owner |
 | **Decision gate** | **Human** | Any `needs-decision` issue halts the loop; agents never guess past it |
 | **Process-change gate** | **Human** | Retrospective proposals are diffs; nothing applies without approval |

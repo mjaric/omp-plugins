@@ -2,8 +2,8 @@
  * Issue dispatch — verify blockers, move the card, build the worker prompt.
  *
  * Shared by `/forge dispatch` (slash command) and the `forge_dispatch`
- * agent tool. No LLM call: the returned prompt is handed to whoever
- * invoked us to spawn a worker.
+ * agent tool. No LLM call: the returned prompt is handed to the main
+ * agent, which spawns the worker as a subagent and only orchestrates.
  */
 
 import type { SingleProjectConfig } from "../config/forge-toml";
@@ -49,6 +49,29 @@ export function buildWorkerPrompt(
 		"- Gate before yielding (ALL must pass, zero warnings):",
 		gate,
 		`- Open a draft PR with "Fixes #${issueNum}". Report PR URL + test names.`,
+		"- Docs stay in sync: update every doc the change makes stale (README, AGENTS.md,",
+		"  docs/, changelog) in the same PR; report which docs changed, or that none were affected.",
+	].join("\n");
+}
+
+/**
+ * Wrap a worker prompt into an orchestrator instruction: the main agent
+ * spawns the worker as a subagent and never implements in-session.
+ */
+export function orchestratorDispatchPrompt(workerPrompt: string): string {
+	return [
+		"You are the orchestrator for this dispatch — do NOT implement it yourself.",
+		"Spawn ONE worker subagent via `task`: `agent: \"task\"`, `isolated: true`,",
+		"`task` = the worker prompt below verbatim.",
+		"",
+		"While it runs: supervise via the Agent Hub; on errors steer the worker",
+		"(`write agent://<id>`); record durable insights with `retain`/`learn` so later",
+		"sessions benefit. Keep the user informed — progress, findings, and blockers.",
+		"When it settles, report the draft PR + gate result. Review is a separate",
+		"subagent (`forge_review`); merge stays with the human.",
+		"",
+		"--- Worker prompt ---",
+		workerPrompt,
 	].join("\n");
 }
 

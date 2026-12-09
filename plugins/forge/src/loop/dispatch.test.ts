@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { buildWorkerPrompt, dispatchIssue, slugifyTitle, workerBranch } from "./dispatch";
+import {
+	buildWorkerPrompt, dispatchIssue, orchestratorDispatchPrompt, slugifyTitle, workerBranch,
+} from "./dispatch";
 import type { SingleProjectConfig } from "../config/forge-toml";
 import type { ForgeGitHubClient } from "../github/client";
 
@@ -116,6 +118,25 @@ describe("buildWorkerPrompt", () => {
 		expect(prompt).not.toContain("impl/42-smith");
 		expect(prompt).toContain("cargo test");
 		expect(prompt).toContain(`"Fixes #42"`);
+	});
+
+	it("requires docs to stay in sync with the implementation", () => {
+		const prompt = buildWorkerPrompt(baseConfig, 42, "Add table", "## Scope\nDo it.");
+		expect(prompt).toContain("Docs stay in sync");
+		expect(prompt).toContain("README, AGENTS.md");
+	});
+});
+
+describe("orchestratorDispatchPrompt", () => {
+	it("wraps the worker prompt verbatim with spawn-and-supervise duties", () => {
+		const worker = "Implement issue #42 in repo mjaric/smith.";
+		const prompt = orchestratorDispatchPrompt(worker);
+		expect(prompt).toContain("do NOT implement it yourself");
+		expect(prompt).toContain('agent: "task"');
+		expect(prompt).toContain("isolated: true");
+		expect(prompt).toContain("retain");
+		expect(prompt).toContain("Keep the user informed");
+		expect(prompt.endsWith(worker)).toBe(true);
 	});
 });
 

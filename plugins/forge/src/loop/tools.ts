@@ -8,7 +8,7 @@
  *   forge_plan     — query-only round plan (read)
  *   forge_sync     — promote unblocked backlog + mark merged done (write)
  *   forge_dispatch — verify + move card, return the worker prompt (write)
- *   forge_review   — return the review contract for a PR/issue (read)
+ *   forge_review   — return the reviewer assignment for a PR/issue (read)
  *
  * All GitHub access stays in `src/github` + `src/loop`; tools never
  * fetch directly. Errors return `isError: true` with an actionable
@@ -23,7 +23,7 @@ import { buildForgePlan, capDispatchable, formatForgePlan } from "./plan";
 import { dispatchIssue } from "./dispatch";
 import { syncBoard, formatSyncReport } from "./round";
 import { resolveForge } from "./resolve";
-import { assembleReviewContract, formatReviewContract } from "../github/pr";
+import { assembleReviewContract, buildReviewerPrompt, formatReviewContract } from "../github/pr";
 
 /** Max concurrent workers the loop may dispatch (see AGENTS.md / skill). */
 const MAX_WORKERS = 4;
@@ -95,8 +95,9 @@ export function registerForgeTools(pi: ExtensionAPI): void {
 		label: "Forge Dispatch",
 		description:
 			"Dispatch one issue for implementation: verify it is unblocked, move its card to " +
-			"In progress, and return the worker prompt. Pass the returned prompt to the `task` " +
-			"tool (isolated worktree) to spawn the worker. Refuses if blockers are open.",
+			"In progress, and return the worker prompt. You orchestrate: pass the returned prompt " +
+			"verbatim to ONE `task` spawn (`agent: \"task\"`, `isolated: true`) — never implement " +
+			"in-session. Refuses if blockers are open.",
 		approval: "write",
 		parameters: dispatchParams,
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -122,10 +123,10 @@ export function registerForgeTools(pi: ExtensionAPI): void {
 		name: "forge_review",
 		label: "Forge Review",
 		description:
-			"Assemble the review contract for an issue/PR from its acceptance criteria AND human " +
-			"review feedback (latest verdicts + comments). Pass the returned contract to the " +
-			"`reviewer` agent (via `task`) along with the diff (pr://<N>/diff/all) to review the " +
-			"change.",
+			"Assemble the reviewer assignment for an issue/PR from its acceptance criteria AND " +
+			"human review feedback (latest verdicts + comments). Pass it verbatim to ONE `task` " +
+			"spawn (`agent: \"reviewer\"`, slow-role routed) — never review in-session. The " +
+			"reviewer runs tests and attacks acceptance coverage and doc drift; you route findings.",
 		approval: "read",
 		parameters: reviewParams,
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -135,9 +136,14 @@ export function registerForgeTools(pi: ExtensionAPI): void {
 			}
 			const full = await assembleReviewContract(resolved.client, resolved.config.repo, params.number);
 			const contractStr = formatReviewContract(full, full.feedback);
+			const prompt = buildReviewerPrompt(contractStr, full.pr ?? params.number);
 			return {
-				content: [{ type: "text", text: contractStr }],
-				details: { number: params.number, pr: full.pr, requestedChanges: full.feedback.requestedChanges, contract: contractStr },
+				content: [{ type: "text", text: prompt }],
+				details: {
+					number: params.number, pr: full.pr,
+					requestedChanges: full.feedback.requestedChanges,
+					contract: contractStr, reviewerPrompt: prompt,
+				},
 			};
 		},
 	});

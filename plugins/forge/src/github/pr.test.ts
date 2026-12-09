@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { buildReviewContract, formatReviewContract, getReviewFeedback } from "./pr";
+import {
+	buildReviewContract, buildReviewerPrompt, formatReviewContract, getReviewFeedback,
+} from "./pr";
 import type { ForgeGitHubClient } from "./client";
 
 describe("buildReviewContract", () => {
@@ -58,6 +60,34 @@ describe("formatReviewContract", () => {
 		expect(formatted).toContain("Requested changes by: @mjaric");
 		expect(formatted).toContain("edge case unhandled");
 		expect(formatted).toContain("on src/a.rs");
+	});
+});
+
+describe("buildReviewerPrompt", () => {
+	const contract = formatReviewContract({
+		issueNumber: 7, scope: "Do X.", specReferences: "REQ-007", acceptance: "- [ ] REQ-007: test",
+	});
+
+	it("routes a slow-role reviewer spawn and embeds the contract", () => {
+		const prompt = buildReviewerPrompt(contract, 19);
+		expect(prompt).toContain('agent: "reviewer"');
+		expect(prompt).toContain("slow");
+		expect(prompt).toContain("do NOT review the diff yourself");
+		expect(prompt).toContain("Issue #7 — Review Contract");
+		expect(prompt).toContain("pr://19/diff/all");
+	});
+
+	it("demands test runs, acceptance attack, and doc-drift checks", () => {
+		const prompt = buildReviewerPrompt(contract, 19);
+		expect(prompt).toContain("Run the tests");
+		expect(prompt).toContain("Attack the acceptance criteria");
+		expect(prompt).toContain("Docs vs implementation");
+		expect(prompt).toContain("retain");
+	});
+
+	it("falls back to the issue number when no PR is linked", () => {
+		const prompt = buildReviewerPrompt(contract, null);
+		expect(prompt).toContain("pr://<issue>/diff/all");
 	});
 });
 

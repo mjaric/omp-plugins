@@ -44,7 +44,11 @@ tokens for mechanical work**. The LLM is invoked only for reasoning tasks: decom
 - **Dispatch** — only Ready issues that pass the readiness gate and have no open blockers;
   forge never merges or pushes. Worker branches are `impl/<issue>-<title-slug>`.
 - **Rework** — when a reviewer requests changes on an In review PR, the card bounces back
-  to In progress; the review contract carries the feedback to the worker.
+  to In progress; the review contract carries the feedback to the worker. `forge_plan`
+  reports that state as `rework` only when the latest review verdict requests changes; an
+  In progress card whose PR has no requested changes is reported as `sync pending`
+  together with its CI state, because the only thing missing is the board move that
+  `forge_sync` performs.
 - **Cleanup** — after a merge reaches Done, sync removes the merged PR's worktree and
   branch locally (squash-merge aware) and prunes stale remote-tracking refs.
 - **Ownership** — a repo's board must be owned by the same account that owns the repo.
@@ -94,7 +98,7 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 
 | Tool | Approval | Effect |
 |---|---|---|
-| `forge_plan` | read | Round plan JSON: dispatchable, reviewable, promotable, blocked, needs-decision, milestone completion; nothing mutated |
+| `forge_plan` | read | Round plan JSON: dispatchable, reviewable, sync pending (In progress with a PR that waits for `forge_sync`), rework (In progress with requested changes), promotable, blocked, needs-decision, milestone completion; nothing mutated |
 | `forge_sync` | write | Promote eligible backlog → Ready; green-CI In progress → In review (undraft PR); requested-changes In review → back to In progress (rework); merged In review → Done + cleanup of merged-PR worktrees/branches |
 | `forge_dispatch {issue}` | write | Verify unblocked, card → In progress, return worker prompt (branch `impl/N-<title-slug>`) |
 | `forge_review {number}` | read | Return the acceptance review contract for an issue/PR, including human review feedback (verdicts + comments) |

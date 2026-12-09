@@ -13,7 +13,7 @@
 import type { SingleProjectConfig } from "../config/forge-toml";
 import { getBoardState, type BoardItem } from "../github/board";
 import { getIssueDetail, getLinkedPr } from "../github/issue";
-import { getCiStatus, type CiState } from "../github/pr";
+import { getCiStatus, getReviewFeedback, type CiState } from "../github/pr";
 import type { ForgeGitHubClient } from "../github/client";
 import { assessReadiness } from "../github/readiness";
 
@@ -53,7 +53,15 @@ export interface ReviewableItem {
 	ci: CiState;
 }
 
-/** An In progress issue whose PR was bounced back for rework. */
+/** An In progress issue whose PR waits for the board sync, not for rework. */
+export interface SyncableItem {
+	issue: number;
+	title: string;
+	pr: number;
+	ci: CiState;
+}
+
+/** An In progress issue whose PR carries requested changes. */
 export interface ReworkItem {
 	issue: number;
 	title: string;
@@ -83,6 +91,7 @@ export interface ForgePlan {
 	notReady: NotReadyItem[];
 	promotable: PromotableItem[];
 	reviewable: ReviewableItem[];
+	syncable: SyncableItem[];
 	rework: ReworkItem[];
 	inProgress: number[];
 	needsDecision: NeedsDecisionItem[];
@@ -205,12 +214,39 @@ async function classifyInReview(
 	});
 }
 
+/** Classify one In progress item: no PR yet, pending sync, or rework. */
+async function classifyInProgress(
+	client: ForgeGitHubClient,
+	config: SingleProjectConfig,
+	item: BoardItem,
+	rework: ReworkItem[],
+	syncable: SyncableItem[],
+	inProgress: number[],
+): Promise<void> {
+	const pr = await getLinkedPr(client, config.repo, item.issueNumber);
+	if (pr === null) {
+		inProgress.push(item.issueNumber);
+		return;
+	}
+	const feedback = await getReviewFeedback(client, config.repo, pr);
+	if (feedback.requestedChanges) {
+		rework.push({ issue: item.issueNumber, title: item.title, pr });
+		return;
+	}
+	syncable.push({
+		issue: item.issueNumber,
+		title: item.title,
+		pr,
+		ci: await getCiStatus(client, config.repo, pr),
+	});
+}
+
 /**
  * Build a round plan from live board + GitHub state.
  *
  * GitHub calls run sequentially (rate-limit friendly, deterministic).
  * One issue fetch per Ready/Backlog item (blockers + acceptance
- * combined); one timeline + CI fetch per In review item.
+ * combined); one timeline, review, and CI fetch per item with a PR.
  */
 export async function buildForgePlan(
 	client: ForgeGitHubClient,
@@ -223,6 +259,7 @@ export async function buildForgePlan(
 	const notReady: NotReadyItem[] = [];
 	const promotable: PromotableItem[] = [];
 	const reviewable: ReviewableItem[] = [];
+	const syncable: SyncableItem[] = [];
 	const rework: ReworkItem[] = [];
 	const inProgress: number[] = [];
 	const needsDecision: NeedsDecisionItem[] = [];
@@ -237,12 +274,7 @@ export async function buildForgePlan(
 		} else if (item.role === "backlog") {
 			await classifyBacklog(client, config, item, blocked, notReady, promotable);
 		} else if (item.role === "inProgress") {
-			const pr = await getLinkedPr(client, config.repo, item.issueNumber);
-			if (pr !== null) {
-				rework.push({ issue: item.issueNumber, title: item.title, pr });
-			} else {
-				inProgress.push(item.issueNumber);
-			}
+			await classifyInProgress(client, config, item, rework, syncable, inProgress);
 		} else if (item.role === "inReview") {
 			await classifyInReview(client, config, item, reviewable);
 		}
@@ -251,6 +283,7 @@ export async function buildForgePlan(
 	const actionable =
 		dispatchable.length > 0 ||
 		reviewable.length > 0 ||
+		syncable.length > 0 ||
 		rework.length > 0 ||
 		promotable.length > 0 ||
 		notReady.length > 0 ||
@@ -263,6 +296,7 @@ export async function buildForgePlan(
 		notReady,
 		promotable,
 		reviewable,
+		syncable,
 		rework,
 		inProgress,
 		needsDecision,
@@ -280,6 +314,7 @@ export function formatForgePlan(plan: ForgePlan): string {
 		"",
 		`Dispatchable: ${list(plan.dispatchable)}`,
 		`Reviewable:   ${list(plan.reviewable)}`,
+		`Sync pending: ${plan.syncable.length > 0 ? plan.syncable.map((s) => `#${s.issue} (PR #${s.pr}, CI ${s.ci})`).join(", ") : "(none)"}`,
 		`Rework:       ${plan.rework.length > 0 ? plan.rework.map((r) => `#${r.issue} (PR #${r.pr})`).join(", ") : "(none)"}`,
 		`In progress:  ${plan.inProgress.length > 0 ? plan.inProgress.map((n) => `#${n}`).join(", ") : "(none)"}`,
 		`Promotable:   ${list(plan.promotable)}`,

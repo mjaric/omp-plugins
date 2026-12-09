@@ -49,6 +49,7 @@ function mockClient(opts: {
 	issues?: Record<number, IssueSpec>;
 	linkedPr?: Record<number, number>;
 	ci?: Record<string, Array<{ status: string; conclusion: string | null }>>;
+	reviews?: Record<number, Array<{ state: string; user: { login: string } | null; body?: string }>>;
 	native?: Record<number, Array<{ number: number; state: string }>>;
 }): ForgeGitHubClient {
 	const issues = opts.issues ?? {};
@@ -72,9 +73,14 @@ function mockClient(opts: {
 						}]
 						: [],
 				}),
+				listComments: async () => ({ data: [] }),
 			},
 			pulls: {
 				get: async () => ({ data: { head: { sha: "abc123" } } }),
+				listReviews: async (params: { pull_number: number }) => ({
+					data: opts.reviews?.[params.pull_number] ?? [],
+				}),
+				listReviewComments: async () => ({ data: [] }),
 			},
 			checks: {
 				listForRef: async (params: { ref: string }) => ({
@@ -347,6 +353,7 @@ describe("formatForgePlan", () => {
 		notReady: [],
 		promotable: [],
 		reviewable: [],
+		syncable: [],
 		rework: [],
 		inProgress: [],
 		needsDecision: [],
@@ -408,5 +415,76 @@ describe("buildForgePlan with a ready label (just-in-time workflow)", () => {
 		const plan = await buildForgePlan(client, jit);
 		expect(plan.dispatchable).toEqual([]);
 		expect(plan.notReady[0]?.missing[0]).toContain("ready-for-human");
+	});
+});
+
+describe("buildForgePlan on an In progress card with a linked PR", () => {
+	const green = { status: "completed", conclusion: "success" };
+	const failing = { status: "completed", conclusion: "failure" };
+
+	function workingClient(opts: { ci?: Array<{ status: string; conclusion: string | null }>; reviews?: Array<{ state: string; user: { login: string } | null; body?: string }> }) {
+		return mockClient({
+			board: [{ number: 7, title: "in flight", state: "OPEN", status: "In progress" }],
+			issues: { 7: { state: "open", body: completeBody } },
+			linkedPr: { 7: 47 },
+			ci: opts.ci === undefined ? { abc123: [] } : { abc123: opts.ci },
+			reviews: opts.reviews === undefined ? {} : { 47: opts.reviews },
+		});
+	}
+
+	it("reports a PR awaiting the board sync as sync pending, not rework", async () => {
+		const plan = await buildForgePlan(workingClient({ ci: [green] }), baseConfig);
+		expect(plan.syncable).toEqual([{ issue: 7, title: "in flight", pr: 47, ci: "pass" }]);
+		expect(plan.rework).toEqual([]);
+		expect(plan.inProgress).toEqual([]);
+		expect(plan.idle).toBe(false);
+	});
+
+	it("still reports a PR awaiting the sync when its checks have not passed", async () => {
+		const plan = await buildForgePlan(workingClient({ ci: [failing] }), baseConfig);
+		expect(plan.syncable.map((s) => s.ci)).toEqual(["fail"]);
+		expect(plan.rework).toEqual([]);
+	});
+
+	it("reports rework only when the latest review requests changes", async () => {
+		const plan = await buildForgePlan(
+			workingClient({
+				ci: [green],
+				reviews: [{ state: "CHANGES_REQUESTED", user: { login: "mjaric" }, body: "fix the gate" }],
+			}),
+			baseConfig,
+		);
+		expect(plan.rework).toEqual([{ issue: 7, title: "in flight", pr: 47 }]);
+		expect(plan.syncable).toEqual([]);
+	});
+
+	it("keeps an approved PR in the sync bucket", async () => {
+		const plan = await buildForgePlan(
+			workingClient({ ci: [green], reviews: [{ state: "APPROVED", user: { login: "mjaric" } }] }),
+			baseConfig,
+		);
+		expect(plan.syncable.map((s) => s.issue)).toEqual([7]);
+		expect(plan.rework).toEqual([]);
+	});
+});
+
+describe("formatForgePlan with sync pending items", () => {
+	it("shows the PR and the CI state, so the reason for the wait is visible", () => {
+		const out = formatForgePlan({
+			repo: "o/r",
+			dispatchable: [],
+			blocked: [],
+			notReady: [],
+			promotable: [],
+			reviewable: [],
+			syncable: [{ issue: 37, title: "t", pr: 47, ci: "pass" }],
+			rework: [],
+			inProgress: [],
+			needsDecision: [],
+			milestones: [],
+			idle: false,
+		});
+		expect(out).toContain("Sync pending: #37 (PR #47, CI pass)");
+		expect(out).toContain("Rework:       (none)");
 	});
 });

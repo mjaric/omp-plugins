@@ -43,6 +43,13 @@
       "source": "./forge",
       "category": "development",
       "version": "0.0.1"
+    },
+    {
+      "name": "env-guard",
+      "description": "Guarantees env/secrets never leave the machine in provider requests — fingerprints env, .env, ~/.ssh, and shell rc values and scrubs all outgoing payloads",
+      "source": "./env-guard",
+      "category": "development",
+      "version": "0.1.0"
     }
   ]
 }

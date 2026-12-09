@@ -1,24 +1,23 @@
 # Repository Guidelines
 
-Greenfield monorepo. Nothing is implemented yet; this document is the
-authoritative blueprint and the convention contract for all code that lands
-here. When implementation diverges from this file, update this file in the
-same commit.
+Monorepo of personal **omp** (Oh My Pi / `pi-coding-agent`) plugins. Each
+plugin is an independent workspace under `plugins/<name>/`. This document is
+the convention contract for all code that lands here. When implementation
+diverges from this file, update it in the same commit.
 
 ## Project Overview
 
-Remote, portable memory for the **pi agent** (Oh My Pi / `omp` coding agent).
-Two deliverables:
+| plugin             | purpose                                                                                     | status                              |
+| ------------------ | ------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `env-guard`        | secret egress guard — env/secrets never leave the machine in a provider request              | implemented, unit + e2e tested      |
+| `forge`            | SDLC board/dispatch/review workflow over issues and PRs                                      | implemented                         |
+| `file-graph`       | workspace knowledge-graph indexer for markdown — outlines, entities, typed relations         | implemented                         |
+| `session-memory`   | live session index with prefix-safe recall                                                   | implemented                         |
+| `token-rate`       | tokens/sec generation rate in the status area                                                | implemented                         |
+| `remote-memory`    | remote portable memory (`recall`, `retain`, `reflect`, `share`) across machines and teams    | plugin skeleton; backend not built  |
 
-1. `plugin/` — an omp plugin that gives agents memory tools (`recall`,
-   `retain`, `reflect`, `share`) and session-lifecycle automation
-   (auto-recall at session start, auto-retain after turns).
-2. `server/` — a remote backend service that stores memories so a user can
-   reuse them across machines and **share specific project memory with
-   colleagues**.
-
-The memory is *user-owned*, not machine-local: the same knowledge base follows
-the user and can be scoped per project or shared per team.
+Remote-memory design: the memory is *user-owned*, not machine-local — the same
+knowledge base follows the user and can be scoped per project or shared per team.
 
 ## Architecture & Data Flow
 
@@ -93,25 +92,58 @@ membership grants on a bank (read or write); **never default-open**.
 
 ## Key Directories
 
-Planned layout (monorepo, two workspaces):
+Actual layout (root `package.json`: `"workspaces": ["plugins/*"]`):
 
 ```text
-plugin/                        # omp plugin package
-  package.json                 # omp manifest: "omp": { "extensions": [...] }
-  src/index.ts                 # extension factory (default export)
-  src/tools/                   # rmem_recall / rmem_retain / rmem_reflect / rmem_share
-  src/client/                  # backend HTTP/MCP client (fetch wrapper, auth, retries)
-  src/scoping.ts               # bank id derivation + scoping modes
-  skills/remote-memory/SKILL.md  # usage guidance; frontmatter needs name+description
-  .mcp.json                    # backend server entry, ${MEMORY_API_URL}/${MEMORY_API_TOKEN}
+plugins/                         # one workspace per plugin
+  env-guard/                     # secret egress guard — implemented
+    src/index.ts                 # extension factory: session_start / before_provider_request / tool_call(/tool_result)
+    src/fingerprints.ts          # in-memory fingerprint set built at session start
+    src/redact.ts                # scrub + restore engine (longest-match-first, placeholder map)
+    e2e/run.mjs                  # deterministic E2E: mock provider + real headless omp (--control mode = leak proof)
+  remote-memory/                 # skeleton only; planned layout below
+  forge/, file-graph/, session-memory/, token-rate/   # implemented — see their package.json
+```
 
-server/                        # remote memory backend
+### env-guard (secret egress guard)
+
+- Invariant: **raw secret values never leave the machine in a provider request.**
+  Obfuscation via reversible placeholders is the mechanism, not an exception.
+- `session_start` builds an in-memory fingerprint set: every `process.env` value
+  (minus infra allowlist), parsed `.env` files, `~/.ssh` private-key blocks and
+  base64 body lines, shell-rc assignment forms. Nothing is written to disk; the
+  reverse map dies with the session process.
+- `before_provider_request` deep-walks the whole outgoing payload (user prompts,
+  tool results, past context, compacted summaries) and replaces every occurrence
+  of a known value, longest-match-first: `$$EG:env:<NAME>$$` for fingerprinted
+  values, digest placeholders for pattern-only matches. This hook is the gate —
+  it fires on every provider except `devin-agent`.
+- `tool_call` restores placeholders in model-authored arguments before execution,
+  so tools keep working with real values while the model only ever saw placeholders.
+- Best-effort: any handler failure logs and degrades to pass-through; the guard
+  must never break a session (same convention as other plugins).
+- Optional transcript hygiene: `ENV_GUARD_SCRUB_RESULTS=1` also scrubs tool
+  results before they enter context — off by default so local transcripts stay exact.
+
+Remote-memory planned layout (unimplemented):
+
+```text
+plugins/remote-memory/           # omp plugin package
+  package.json                   # omp manifest: "omp": { "extensions": [...] }
+  src/index.ts                   # extension factory (default export)
+  src/tools/                     # rmem_recall / rmem_retain / rmem_reflect / rmem_share
+  src/client/                    # backend HTTP/MCP client (fetch wrapper, auth, retries)
+  src/scoping.ts                 # bank id derivation + scoping modes
+  skills/remote-memory/SKILL.md  # usage guidance; frontmatter needs name+description
+  .mcp.json                      # backend server entry, ${MEMORY_API_URL}/${MEMORY_API_TOKEN}
+
+server/                          # remote memory backend (top-level)
   package.json
-  src/index.ts                 # entry: Bun.serve (or Hono) on configurable port
-  src/api/                     # HTTP routes + MCP Streamable HTTP endpoint
-  src/domain/                  # banks, memories, memberships/sharing, redaction
-  src/storage/                 # persistence adapter behind an interface
-  migrations/                  # schema migrations
+  src/index.ts                   # entry: Bun.serve (or Hono) on configurable port
+  src/api/                       # HTTP routes + MCP Streamable HTTP endpoint
+  src/domain/                    # banks, memories, memberships/sharing, redaction
+  src/storage/                   # persistence adapter behind an interface
+  migrations/                    # schema migrations
 ```
 
 Only create directories actually used. No `src/utils` grab-bags.
@@ -122,24 +154,22 @@ Only create directories actually used. No `src/utils` grab-bags.
 bun install                          # deps (root workspaces)
 bun run check                        # tsc --noEmit + oxlint, zero warnings required
 bun run fmt                          # oxfmt
-bun test                             # vitest (all workspaces)
-bun run --cwd server dev             # run backend locally
+bun test                             # bun:test (all workspaces; colocated *.test.ts)
+cd plugins/env-guard && bun e2e/run.mjs            # env-guard E2E vs mock provider (+ --control for leak proof)
+bun run --cwd server dev             # remote-memory backend locally (once built)
 ```
 
 Plugin dev loop (no publish needed):
 
 ```bash
-omp plugin link ./plugin             # symlinks into ~/.omp/plugins/node_modules
+omp plugin link ./plugins/<name>     # symlinks into ~/.omp/plugins/node_modules
 # restart omp, then:
 /plugins list                        # verify enabled
-omp --extension ./plugin             # one-off load alternative
+omp --extension ./plugins/<name>     # one-off load alternative
 ```
 
-Alternative load paths: `extensions: [./plugin/src/index.ts]` in
+Alternative load paths: `extensions: [./plugins/<name>/src/index.ts]` in
 `~/.omp/agent/config.yml`, or drop into `~/.omp/agent/extensions/`.
-Verify end-to-end in a scratch project: start an omp session, confirm the
-`rmem_*` tools appear and a retain→recall round-trip works against
-`bun run --cwd server dev`.
 
 Distribution: `omp plugin install github:<user>/<repo>` (git spec), or a
 marketplace catalog at `.omp-plugin/marketplace.json`.
@@ -207,13 +237,15 @@ Server-side:
 
 ## Important Files
 
-| path                          | role                                                        |
-| ----------------------------- | ----------------------------------------------------------- |
-| `plugin/src/index.ts`         | extension factory; all registration starts here              |
-| `plugin/package.json`         | `omp` manifest (`omp.extensions`, features map)              |
-| `plugin/.mcp.json`            | backend MCP entry (`type: "http"`, `${MEMORY_API_URL}`)      |
-| `server/src/index.ts`         | service entry point                                          |
-| `server/src/domain/`          | banks/memories/sharing — the contract the plugin depends on  |
+| path                                          | role                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------- |
+| `plugins/env-guard/src/index.ts`              | env-guard extension factory; all hook wiring starts here           |
+| `plugins/env-guard/src/redact.ts`             | scrub/restore engine — the core of the egress invariant            |
+| `plugins/env-guard/e2e/run.mjs`               | deterministic E2E (mock provider + headless omp, control mode)     |
+| `plugins/remote-memory/src/index.ts`          | remote-memory extension factory (planned)                          |
+| `plugins/remote-memory/.mcp.json`             | backend MCP entry (`type: "http"`, `${MEMORY_API_URL}`) (planned)  |
+| `server/src/index.ts`                         | remote-memory service entry point (planned)                        |
+| `server/src/domain/`                          | banks/memories/sharing — the contract the plugin depends on (planned) |
 
 Reference material (read before designing against the host): omp harness docs
 at `omp://extensions.md`, `omp://custom-tools.md`, `omp://mcp-config.md`,

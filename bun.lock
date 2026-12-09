@@ -11,6 +11,13 @@
         "typescript": "^5.9.0",
       },
     },
+    "plugins/env-guard": {
+      "name": "env-guard",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@oh-my-pi/pi-coding-agent": "17.2.8",
+      },
+    },
     "plugins/file-graph": {
       "name": "file-graph",
       "version": "0.0.1",
@@ -407,6 +414,8 @@
     "enhanced-resolve": ["enhanced-resolve@5.24.5", "", { "dependencies": { "graceful-fs": "^4.2.4", "tapable": "^2.3.3" } }, "sha512-L1l8TNvomm6UVW5B253AGxQagSQr+vGwhMlrrfRS2qmhx46AMpMVJKQYLvWYbysTMY8VoicOvzHzoHMbyzB+4A=="],
 
     "entities": ["entities@7.0.1", "", {}, "sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA=="],
+
+    "env-guard": ["env-guard@workspace:plugins/env-guard"],
 
     "es-define-property": ["es-define-property@1.0.1", "", {}, "sha512-e3nRfgfUZ4rNGL232gUgX06QNyyez04KdjFrF+LTRoOXmrOgFKDg4BCdsjW8EnT69eqdYGmRpJwiPVYNrCaW3g=="],
 

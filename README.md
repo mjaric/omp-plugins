@@ -12,6 +12,7 @@ multiple plugins published through a single private marketplace catalog.
 | [file-graph](plugins/file-graph/) | 0.0.1 | Workspace knowledge-graph indexer for markdown — outlines, entities, typed cross-file relations |
 | [session-memory](plugins/session-memory/) | 0.0.1 | Live session index with prefix-safe recall — inject only what's not already in context |
 | [forge](plugins/forge/) | 0.0.1 | Spec-driven SDLC loop — decompose, dispatch, review, and sync a GitHub Projects v2 board |
+| [env-guard](plugins/env-guard/) | 0.1.0 | Secret egress guard — env, `.env`, `~/.ssh` and shell rc values are fingerprinted and scrubbed from every provider request |
 
 User manual for `file-graph`, `session-memory`, and `forge` (Serbian):
 [USER-MANUAL.md](USER-MANUAL.md).
@@ -30,6 +31,7 @@ omp plugin install remote-memory@mjaric-omp-plugins
 omp plugin install file-graph@mjaric-omp-plugins
 omp plugin install session-memory@mjaric-omp-plugins
 omp plugin install forge@mjaric-omp-plugins
+omp plugin install env-guard@mjaric-omp-plugins
 ```
 
 ### Local development (link)
@@ -45,6 +47,7 @@ omp plugin link ./plugins/remote-memory
 omp plugin link ./plugins/file-graph
 omp plugin link ./plugins/session-memory
 omp plugin link ./plugins/forge
+omp plugin link ./plugins/env-guard
 ```
 
 Verify installation:
@@ -65,6 +68,7 @@ omp-plugins/
 │   ├── remote-memory/            # remote memory backend plugin (skeleton)
 │   ├── file-graph/               # markdown knowledge-graph indexer
 │   ├── session-memory/           # prefix-safe session recall
+│   ├── env-guard/                # secret egress guard (provider-request scrubber)
 │   └── forge/                    # spec-driven SDLC loop over a Projects v2 board
 │       ├── src/
 │       │   ├── commands/         # /forge subcommands + guide
@@ -90,7 +94,7 @@ with its `source` path (relative to `plugins/`). Adding a new plugin is:
 bun install          # install dependencies (root workspace)
 bun run check        # tsc --noEmit + oxlint (zero warnings required)
 bun run fmt          # oxfmt
-bun test             # vitest (all workspaces)
+bun test             # bun:test (all workspaces)
 ```
 
 ### Requirements
@@ -103,7 +107,7 @@ bun test             # vitest (all workspaces)
 - **Runtime**: Bun only (not Node)
 - **Package manager**: bun (single root lockfile)
 - **Lint/format/types**: oxlint + oxfmt + tsc --noEmit
-- **Tests**: vitest, colocated `*.test.ts` next to sources
+- **Tests**: bun:test, colocated `*.test.ts` next to sources
 - **Style**: ESM, strict TypeScript, kebab-case files, snake_case tool names
 
 See [AGENTS.md](AGENTS.md) for the full engineering blueprint.

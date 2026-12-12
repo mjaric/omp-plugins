@@ -331,3 +331,39 @@ export function formatForgePlan(plan: ForgePlan): string {
 	}
 	return lines.join("\n");
 }
+
+/**
+ * Orchestrator contract for one round: the plan as work, not as a report.
+ *
+ * The main agent reads this, calls `forge_dispatch` / `forge_review` for the
+ * listed numbers, and spawns one subagent per contract. It never implements or
+ * reviews in-session. Pure so the wording is testable.
+ */
+export function buildRoundContract(plan: ForgePlan, maxWorkers: number, agent = "task"): string {
+	const numbered = (items: Array<{ issue: number; title: string }>) =>
+		items.map((item) => `- #${item.issue} ${item.title}`).join("\n");
+	const dispatchable = plan.dispatchable.slice(0, maxWorkers);
+	const lines = [
+		`You are the orchestrator for one forge round in ${plan.repo}. Do NOT implement or review in-session.`,
+		"",
+	];
+	if (plan.needsDecision.length > 0) {
+		lines.push("STOP: these issues need a human decision first:", numbered(plan.needsDecision), "");
+	}
+	lines.push(
+		`1. Dispatch up to ${maxWorkers} ready issues with \`forge_dispatch {issue}\`, then spawn ONE`,
+		`   implementer subagent per returned prompt (\`agent: "${agent}"\`, \`isolated: true\`).`,
+		dispatchable.length > 0 ? numbered(dispatchable) : "- (nothing dispatchable)",
+		"",
+	);
+	const review = [...plan.reviewable.map((r) => ({ issue: r.issue, title: r.title })), ...plan.rework];
+	lines.push(
+		"2. Review with `forge_review {number}` and spawn ONE `reviewer` subagent per returned assignment.",
+		review.length > 0 ? numbered(review) : "- (nothing to review)",
+		"",
+		"3. Findings from a reviewer go to a NEW worker subagent on the same branch; never patch them yourself.",
+		"4. Report: dispatched, reviewed, findings, decisions needed, milestone progress.",
+	);
+	if (plan.idle) lines.push("", "The board is idle — report that and stop; do not invent work.");
+	return lines.join("\n");
+}

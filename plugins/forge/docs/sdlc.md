@@ -214,7 +214,7 @@ The same loop modules serve both seams, so a human can intervene at any point
 without leaving the model:
 
 - **Slash commands** (`/forge plan`, `/forge dispatch N`, `/forge review N`,
-  `/forge round`, `/forge decide N …`) — human-invoked.
+  `/forge sync`, `/forge decide N …`) — human-invoked.
 - **Agent tools** (`forge_plan`, `forge_sync`, `forge_dispatch`,
   `forge_review`) — called mid-turn by the `sdlc` skill to run autonomously.
 

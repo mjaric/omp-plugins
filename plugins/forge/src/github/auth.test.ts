@@ -1,4 +1,4 @@
-import { describe, expect, it, mock, beforeEach } from "bun:test";
+import { afterAll, describe, expect, it, mock, beforeEach } from "bun:test";
 import { resolveGhToken } from "./auth";
 
 // Mock fs reads — we don't want tests depending on the real hosts.yml
@@ -12,9 +12,15 @@ const mockSpawnSync = mock((): { exitCode: number; stdout: Uint8Array; stderr: U
 // Mock env
 const mockEnv: Record<string, string | undefined> = {};
 
+// Capture the real module before replacing it: mock.module is process-wide, so
+// every later test file must get node:fs back, not this stub.
+const realFs = await import("node:fs");
 mock.module("node:fs", () => ({
 	readFileSync: (path: string, encoding?: string) => mockReadFileSync(path, encoding),
 }));
+afterAll(() => {
+	mock.module("node:fs", () => realFs);
+});
 
 // Stub Bun.spawnSync so gh auth token never hits the real CLI in tests
 Bun.spawnSync = mockSpawnSync as unknown as typeof Bun.spawnSync;

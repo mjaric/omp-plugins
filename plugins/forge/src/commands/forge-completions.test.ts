@@ -12,7 +12,7 @@ describe("getForgeArgumentCompletions — subcommands", () => {
 		const items = getForgeArgumentCompletions("");
 		expect(items).not.toBeNull();
 		const names = items!.map((item) => item.value);
-		for (const expected of ["setup", "board", "plan", "dispatch", "review", "decide", "round", "promote", "status", "decompose", "guide", "thinking-report", "retrospect", "doctor"]) {
+		for (const expected of ["setup", "board", "plan", "dispatch", "review", "decide", "sync", "overview", "decompose", "guide", "thinking-report", "retrospect", "doctor"]) {
 			expect(names).toContain(expected);
 		}
 	});
@@ -46,8 +46,8 @@ describe("getForgeArgumentCompletions — per-subcommand extras", () => {
 		expect(labels("dispatch ")).toBeNull();
 	});
 
-	it("returns null for round (no flags — project resolved from git remote)", () => {
-		expect(labels("round ")).toBeNull();
+	it("returns null for sync (no flags — project resolved from git remote)", () => {
+		expect(labels("sync ")).toBeNull();
 	});
 
 	it("re-embeds the subcommand for board filter values", () => {

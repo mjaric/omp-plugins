@@ -17,8 +17,10 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@oh-my-pi/pi-tui"
   },
-  "include": ["plugins/*/src/**/*.ts", "plugins/*/src/**/*.test.ts"],
+  "include": ["plugins/*/src/**/*.ts", "plugins/*/src/**/*.tsx", "plugins/*/src/**/*.test.ts"],
   "exclude": ["node_modules"]
 }

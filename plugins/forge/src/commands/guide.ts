@@ -16,9 +16,14 @@ THE LOOP (in order)
                gate, write .forge.toml, install sdlc + forge-retrospect skills.
                Offers to add missing Status columns (confirmed); declining
                prints manual steps. Read its warnings: they name guessed columns.
-  round        sync the board (promote unblocked; green-CI In progress -> In review;
+  split N      one oversized issue -> smaller, independently reviewable issues
+               (one service / one requirement group each); closes the parent
+  update       add missing skills/agents to this repo; existing files kept
+  run          one round: sync + plan, then hand the round to the orchestrator
+  sync         sync the board (promote unblocked; green-CI In progress -> In review;
                merged PRs -> Done)
-  promote      move unblocked, ready issues Backlog -> Ready
+  /forge       with no argument: interactive board — pick an item, Enter offers
+               the next steps (start worker, run review, decide, show issue)
   dispatch N   verify blockers, card -> In progress; main agent spawns the worker
                subagent (isolated worktree) and only orchestrates
   review N     main agent spawns a slow-role reviewer subagent: runs tests, attacks
@@ -26,7 +31,7 @@ THE LOOP (in order)
   retrospect   after a milestone: findings + improvements (opt-in)
   doctor [fix] diagnose config vs board; fix offers to add missing columns
                (existing option ids preserved), rewrite config, move this repo's cards
-  Autopilot    "run a round" / "pokreni petlju" runs one sdlc-skill round;
+  Autopilot    /loop 8 Run one round of the sdlc loop. — one sdlc round per yield;
                repeat under /loop for continuous rounds
 
 TWO READINESS MODES (choose in .forge.toml)
@@ -42,7 +47,7 @@ TWO READINESS MODES (choose in .forge.toml)
 BOARD RULES (what forge checks, zero LLM)
   Blockers   native GitHub "blocked by" relationships + "Blocked by #N" body lines;
              an issue is blocked while any blocker is open
-  Promote    no open blockers AND ready (see the two modes above)
+  Promote    no open blockers AND ready (see the two modes above); sync does it
   Dispatch   Ready + ready + no open blockers only; forge never merges or pushes
   Vocabulary roles resolve through status_options, not column labels. A board with
              fewer columns than roles (Todo/Blocked/In progress/Done) maps several

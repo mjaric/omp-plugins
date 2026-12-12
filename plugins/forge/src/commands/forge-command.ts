@@ -17,8 +17,9 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
 import { renderBoard, type BoardRenderer } from "./board-render";
 import { getForgeArgumentCompletions } from "./forge-completions";
-import { fetchStatusField, getBoardState, moveCard, type StatusFieldInfo } from "../github/board";
+import { fetchStatusField, getBoardState, type StatusFieldInfo } from "../github/board";
 import { getGitHubClient, type ForgeGitHubClient } from "../github/client";
+import { getIssueDetail, getIssueTitleAndBody } from "../github/issue";
 import { getOriginRemote, normalizeRepoId } from "../config/git-remote";
 import {
 	discoverProjectsForRepo,
@@ -26,13 +27,17 @@ import {
 	type DiscoveredProject,
 } from "../github/projects";
 import type { SingleProjectConfig, ForgeConfig } from "../config/forge-toml";
-import { getBlockers, getAcceptanceStatus, closeIssueWithComment } from "../github/issue";
-import { assembleReviewContract, buildReviewerPrompt, formatReviewContract } from "../github/pr";
-import { buildForgePlan, formatForgePlan } from "../loop/plan";
-import { dispatchIssue, orchestratorDispatchPrompt } from "../loop/dispatch";
-import { syncBoard, formatSyncReport } from "../loop/round";
+import { buildForgePlan, buildRoundContract, formatForgePlan } from "../loop/plan";
+import { buildSplitContract } from "../loop/split";
+import { screenContent } from "../security/content-gate";
+import { askFromContext } from "../security/ask";
 import { resolveForge, resolveProjectConfig } from "../loop/resolve";
+import { decideIssue, dispatchAndEmit, reviewAndEmit } from "./actions";
+import { openKanban } from "./kanban-command";
+import type { WorkerInfo } from "./kanban-model";
+import { syncBoard, formatSyncReport } from "../loop/round";
 import { installSkillTemplates, formatSkillInstallReport } from "../loop/install-skills";
+import { installAgentTemplates, formatAgentInstallReport, implementerAgent } from "../loop/install-agents";
 import { cmdGuide } from "./guide";
 import { buildSetupConfig, describeSetup, detectGate, mapColumns } from "../config/setup-config";
 import { writeFileSync } from "node:fs";
@@ -69,22 +74,56 @@ export function parseArgs(raw: string): { sub: string; args: string[] } {
 	return { sub: parts[0] ?? "", args: parts.slice(1) };
 }
 
-export const USAGE = "Usage: /forge <setup|board|plan|decompose|dispatch|review|decide|round|promote|status|guide|thinking-report|retrospect|doctor> [args]";
+export const USAGE = [
+	"Forge — SDLC loop (run /forge with nothing for the interactive board)",
+	"",
+	"Setup & health   setup · doctor [fix] · guide",
+	"One round        run  (sync + plan, then hand the round to the orchestrator)",
+	"Refresh assets   update  (add missing skills/agents; never overwrites yours)",
+	"Inspect          plan · board [filter] · overview",
+	"Act              sync · decide <N> <text>",
+	"Author           decompose <slice> · split <issue> [hint]",
+	"Hand off         dispatch <N> · review <N>",
+	"Opt-in           retrospect [--milestone N] · thinking-report",
+	"",
+	"Aliases: round = sync · status = overview",
+].join("\n");
 
 const KNOWN_SUBCOMMANDS = new Set([
-	"setup", "board", "plan", "decompose", "dispatch", "review",
-	"decide", "round", "promote", "status", "guide",
+	"setup", "update", "board", "plan", "run", "decompose", "split", "dispatch", "review",
+	"decide", "sync", "overview", "guide",
 	"thinking-report", "retrospect", "doctor",
+	// Renamed; still accepted for one release.
+	"round", "status",
+	// Folded into sync; kept only to explain the change.
+	"promote",
 ]);
 
+/** True when `/forge <sub>` is routed (aliases included). */
+export function isKnownSubcommand(sub: string): boolean {
+	return KNOWN_SUBCOMMANDS.has(sub);
+}
+
 /** Register the /forge command. */
-export function registerForgeCommand(pi: ExtensionAPI): void {
+export function registerForgeCommand(
+	pi: ExtensionAPI,
+	workers: Map<number, WorkerInfo> = new Map(),
+): void {
 	pi.registerCommand("forge", {
-		description: "Forge: spec-driven SDLC loop (board, dispatch, review, round, ...)",
+		description: "Forge: spec-driven SDLC loop (board, sync, dispatch, review)",
 		getArgumentCompletions: getForgeArgumentCompletions,
 		async handler(args, ctx) {
 			const { sub, args: subArgs } = parseArgs(args);
-			if (sub.length === 0 || !KNOWN_SUBCOMMANDS.has(sub)) {
+			if (sub.length === 0) {
+				try {
+					await openKanban(pi, ctx, workers);
+				} catch (e) {
+					const msg = e instanceof Error ? e.message : String(e);
+					if (ctx.hasUI) ctx.ui.notify(`/forge failed: ${msg}`, "error");
+				}
+				return;
+			}
+			if (!isKnownSubcommand(sub)) {
 				if (ctx.hasUI) ctx.ui.notify(USAGE, "warning");
 				return;
 			}
@@ -104,14 +143,25 @@ async function routeSubcommand(
 	switch (sub) {
 		case "board":     return cmdBoard(args, ctx);
 		case "plan":      return cmdPlan(ctx);
+		case "run":       return cmdRun(pi, ctx);
+		case "update":    return cmdUpdate(ctx);
 		case "setup":     return cmdSetup(args, ctx);
-		case "promote":   return cmdPromote(ctx);
+		case "promote":
+			if (ctx.hasUI) ctx.ui.notify("forge: promote is part of /forge sync — sync promotes unblocked issues.", "info");
+			return Promise.resolve();
 		case "decide":    return cmdDecide(args, ctx);
 		case "dispatch":  return cmdDispatch(args, pi, ctx);
-		case "round":     return cmdRound(ctx);
+		case "sync":      return cmdRound(ctx);
+		case "round":
+			if (ctx.hasUI) ctx.ui.notify("forge: round was renamed to sync.", "info");
+			return cmdRound(ctx);
 		case "decompose": return cmdDecompose(args, pi, ctx);
+		case "split":     return cmdSplit(args, pi, ctx);
 		case "review":    return cmdReview(args, pi, ctx);
-		case "status":           return cmdStatus(ctx);
+		case "overview":         return cmdStatus(ctx);
+		case "status":
+			if (ctx.hasUI) ctx.ui.notify("forge: status was renamed to overview.", "info");
+			return cmdStatus(ctx);
 		case "thinking-report":  return cmdThinkingReport(ctx);
 		case "retrospect":       return cmdRetrospect(args, pi, ctx);
 		case "doctor":           return cmdDoctor(args, pi, ctx);
@@ -167,6 +217,51 @@ async function cmdBoard(args: string[], ctx: ExtensionCommandContext): Promise<v
 	renderBoard(state, filter, renderer);
 }
 
+// --- /forge run (sync + plan, then the orchestrator contract) ---
+
+/** Max concurrent workers a round may dispatch. */
+const MAX_WORKERS = 4;
+
+async function cmdRun(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
+	const resolved = requireForge(ctx);
+	if (resolved === null) return;
+	const { client, config } = resolved;
+
+	const report = await syncBoard(client, config, ctx.cwd);
+	const plan = await buildForgePlan(client, config);
+	if (ctx.hasUI) {
+		ctx.ui.notify(formatSyncReport(report), "info");
+	}
+	pi.sendMessage(
+		{ content: [{ type: "text", text: buildRoundContract(plan, MAX_WORKERS, implementerAgent(ctx.cwd, [])) }] },
+		{ triggerTurn: true, deliverAs: "nextTurn" },
+	);
+	if (ctx.hasUI) {
+		ctx.ui.notify(
+			`forge run: ${plan.dispatchable.length} dispatchable, ${plan.reviewable.length + plan.rework.length} to review — round handed to the orchestrator.`,
+			"info",
+		);
+	}
+}
+
+// --- /forge update (add missing project assets; never overwrite) ---
+
+async function cmdUpdate(ctx: ExtensionCommandContext): Promise<void> {
+	const config = requireConfig(ctx);
+	if (config === null) return;
+
+	const templatesRoot = join(import.meta.dirname, "..", "..", "templates");
+	const skills = installSkillTemplates(templatesRoot, ctx.cwd);
+	const agents = installAgentTemplates(templatesRoot, ctx.cwd);
+	if (!ctx.hasUI) return;
+	ctx.ui.notify(formatSkillInstallReport(skills), "info");
+	ctx.ui.notify(formatAgentInstallReport(agents), "info");
+	ctx.ui.notify(
+		"forge update: existing files were kept. Compare them with plugins/forge/templates/ and copy over what you want.",
+		"info",
+	);
+}
+
 // --- /forge plan (query-only; feeds the sdlc skill) ---
 
 async function cmdPlan(ctx: ExtensionCommandContext): Promise<void> {
@@ -176,38 +271,6 @@ async function cmdPlan(ctx: ExtensionCommandContext): Promise<void> {
 
 	const plan = await buildForgePlan(client, config);
 	if (ctx.hasUI) ctx.ui.notify(formatForgePlan(plan), "info");
-}
-
-// --- /forge promote (zero LLM) ---
-
-async function cmdPromote(ctx: ExtensionCommandContext): Promise<void> {
-	const resolved = requireForge(ctx);
-	if (resolved === null) return;
-	const { client, config } = resolved;
-
-	const state = await getBoardState(client, config);
-	const backlogItems = state.items.filter((i) => i.role === "backlog" && i.state === "OPEN");
-	const promoted: number[] = [];
-
-	// Sequential: GitHub API calls must not parallelize (rate-limit + card-move ordering)
-	// eslint-disable-next-line no-await-in-loop
-	for (const item of backlogItems) {
-		const blockers = await getBlockers(client, config.repo, item.issueNumber);
-		if (blockers.openBlockers.length > 0) continue;
-
-		const acceptance = await getAcceptanceStatus(client, config.repo, item.issueNumber);
-		if (!acceptance.complete) continue;
-
-		await moveCard(client, config, item.issueNumber, "ready");
-
-		promoted.push(item.issueNumber);
-	}
-
-	if (promoted.length === 0) {
-		if (ctx.hasUI) ctx.ui.notify("forge promote: no issues eligible (all backlog items are blocked or incomplete).", "info");
-	} else {
-		if (ctx.hasUI) ctx.ui.notify(`forge promote: promoted ${promoted.map((n) => `#${n}`).join(", ")} to Ready.`, "info");
-	}
 }
 
 // --- /forge decide <N> <text> (zero LLM) ---
@@ -229,28 +292,8 @@ async function cmdDecide(args: string[], ctx: ExtensionCommandContext): Promise<
 	if (resolved === null) return;
 	const { client, config } = resolved;
 
-	const comment = `## Decision\n\n${decisionText}`;
-	await closeIssueWithComment(client, config.repo, issueNum, comment);
-
-	// Find issues that were blocked by this one and are now unblocked
-	const state = await getBoardState(client, config);
-	const potentiallyUnblocked = state.items.filter(
-		(i) => i.role === "backlog" && i.state === "OPEN",
-	);
-
-	const unblocked: number[] = [];
-	for (const item of potentiallyUnblocked) {
-		const blockers = await getBlockers(client, config.repo, item.issueNumber);
-		if (!blockers.allBlockers.includes(issueNum)) continue;
-		if (blockers.openBlockers.length === 0) {
-			unblocked.push(item.issueNumber);
-		}
-	}
-
-	const unblockedMsg = unblocked.length > 0
-		? ` Newly unblocked: ${unblocked.map((n) => `#${n}`).join(", ")}.`
-		: "";
-	if (ctx.hasUI) ctx.ui.notify(`forge decide: closed #${issueNum} with decision.${unblockedMsg} Run \`/forge promote\` to move them to Ready.`, "info");
+	const result = await decideIssue(client, config, issueNum, decisionText);
+	if (ctx.hasUI) ctx.ui.notify(result.message, "info");
 }
 
 // --- /forge dispatch <N> (TS verify + orchestrator worker contract) ---
@@ -273,22 +316,8 @@ async function cmdDispatch(
 	if (resolved === null) return;
 	const { client, config } = resolved;
 
-	const result = await dispatchIssue(client, config, issueNum);
-	if (result.ok === false) {
-		if (ctx.hasUI) ctx.ui.notify(`forge dispatch: ${result.error}`, "warning");
-		return;
-	}
-
-	pi.sendMessage(
-		{ content: [{ type: "text", text: orchestratorDispatchPrompt(result.prompt) }] },
-		{ triggerTurn: true, deliverAs: "nextTurn" },
-	);
-	if (ctx.hasUI) {
-		ctx.ui.notify(
-			`forge dispatch: #${issueNum} moved to In progress, worker contract emitted — main agent orchestrates.`,
-			"info",
-		);
-	}
+	const result = await dispatchAndEmit(pi, ctx, client, config, issueNum);
+	if (ctx.hasUI) ctx.ui.notify(result.message, result.ok ? "info" : "warning");
 }
 
 // --- /forge round (TS orchestrates; LLM for dispatch + review) ---
@@ -327,20 +356,60 @@ async function cmdReview(
 	if (resolved === null) return;
 	const { client, config } = resolved;
 
-	const full = await assembleReviewContract(client, config.repo, num);
-	const contractStr = formatReviewContract(full, full.feedback);
+	const result = await reviewAndEmit(pi, ctx, client, config, num);
+	if (ctx.hasUI) ctx.ui.notify(result.message, "info");
+}
 
-	const prompt = buildReviewerPrompt(contractStr, full.pr ?? num);
+// --- /forge split <issue> [hint] (one oversized issue → reviewable children) ---
+
+async function cmdSplit(
+	args: string[], pi: ExtensionAPI, ctx: ExtensionCommandContext,
+): Promise<void> {
+	if (args.length < 1) {
+		if (ctx.hasUI) ctx.ui.notify("Usage: /forge split <issue-number> [hint]", "warning");
+		return;
+	}
+	const issueNum = parseInt(args[0] ?? "", 10);
+	if (Number.isNaN(issueNum)) {
+		if (ctx.hasUI) ctx.ui.notify("forge split: invalid issue number.", "error");
+		return;
+	}
+
+	const resolved = requireForge(ctx);
+	if (resolved === null) return;
+	const { client, config } = resolved;
+
+	const detail = await getIssueDetail(client, config.repo, issueNum);
+	const issue = await getIssueTitleAndBody(client, config.repo, issueNum);
+	const screening = await screenContent(
+		issue.body,
+		askFromContext(ctx, (m) => pi.logger.warn(`[forge] ${m}`)),
+	);
+	if (!screening.ok) {
+		if (ctx.hasUI) ctx.ui.notify(`forge split: #${issueNum} was not split: ${screening.reason}.`, "warning");
+		return;
+	}
+
+	const state = await getBoardState(client, config);
+	const item = state.items.find((candidate) => candidate.issueNumber === issueNum);
+	const contract = buildSplitContract(
+		{
+			number: issueNum,
+			title: issue.title,
+			body: issue.body,
+			labels: detail.labels,
+			milestone: item?.milestone ?? null,
+		},
+		config,
+		args.slice(1).join(" "),
+	);
 
 	pi.sendMessage(
-		{ content: [{ type: "text", text: prompt }] },
+		{ content: [{ type: "text", text: contract }] },
 		{ triggerTurn: true, deliverAs: "nextTurn" },
 	);
 	if (ctx.hasUI) {
-		ctx.ui.notify(
-			`forge review: reviewer contract for #${num} emitted — main agent orchestrates.`,
-			"info",
-		);
+		ctx.ui.notify(`forge split: split contract for #${issueNum} emitted — main agent creates the children.`, "info");
 	}
 }
 
@@ -493,6 +562,7 @@ async function cmdSetup(args: string[], ctx: ExtensionCommandContext): Promise<v
 	// Install loop skill templates (never overwrite existing skills)
 	const templatesRoot = join(import.meta.dirname, "..", "..", "templates");
 	const skillReport = installSkillTemplates(templatesRoot, cwd);
+	const agentReport = installAgentTemplates(templatesRoot, cwd);
 
 	if (ctx.hasUI) {
 		ctx.ui.notify(
@@ -503,6 +573,7 @@ async function cmdSetup(args: string[], ctx: ExtensionCommandContext): Promise<v
 			ctx.ui.notify(`forge setup: ${note}`, "warning");
 		}
 		ctx.ui.notify(formatSkillInstallReport(skillReport), "info");
+		ctx.ui.notify(formatAgentInstallReport(agentReport), "info");
 	}
 
 	// Offer board normalization: add the columns roles lack, or print how to

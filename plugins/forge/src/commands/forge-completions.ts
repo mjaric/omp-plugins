@@ -30,6 +30,7 @@ interface SubcommandSpec {
 
 const SUBCOMMANDS: SubcommandSpec[] = [
 	{ name: "setup", description: "Interactive setup — writes .forge.toml", hint: "" },
+	{ name: "update", description: "Add missing skills/agents; existing files are kept", hint: "" },
 	{ name: "board", description: "Show the board table", hint: "[filter]", extras: [
 		{ value: "backlog", description: "Only Backlog items" },
 		{ value: "ready", description: "Only Ready items" },
@@ -38,13 +39,14 @@ const SUBCOMMANDS: SubcommandSpec[] = [
 		{ value: "done", description: "Only Done items" },
 	] },
 	{ name: "plan", description: "Query-only round plan: dispatchable / blocked / reviewable / milestones", hint: "" },
+	{ name: "run", description: "One round: sync + plan, then the orchestrator contract", hint: "" },
 	{ name: "decompose", description: "Turn a spec slice into GitHub issues", hint: "<slice>" },
+	{ name: "split", description: "Split one oversized issue into reviewable children", hint: "<issue>" },
 	{ name: "dispatch", description: "Move an unblocked issue to In progress; main agent spawns the worker", hint: "<issue>" },
 	{ name: "review", description: "Emit a reviewer contract (slow role); main agent spawns the reviewer", hint: "<pr-or-issue>" },
 	{ name: "decide", description: "Close an issue with a decision comment", hint: "<issue> <decision text>" },
-	{ name: "round", description: "Sync board: promote unblocked backlog, mark merged Done", hint: "" },
-	{ name: "promote", description: "Move eligible backlog items to Ready", hint: "" },
-	{ name: "status", description: "One-line board counts", hint: "" },
+	{ name: "sync", description: "Sync board: promote unblocked backlog, mark merged Done", hint: "" },
+	{ name: "overview", description: "One-line board counts per repo", hint: "" },
 	{ name: "thinking-report", description: "Per-turn thinking-level metrics (self_improvement)", hint: "" },
 	{ name: "retrospect", description: "LLM retrospective from telemetry (self_improvement)", hint: "", extras: [
 		{ value: "--milestone ", description: "Limit the retrospective to one milestone" },

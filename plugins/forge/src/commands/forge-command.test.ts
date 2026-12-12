@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from "bun:test";
-import { parseArgs, USAGE } from "./forge-command";
+import { isKnownSubcommand, parseArgs, USAGE } from "./forge-command";
 import { FORGE_GUIDE } from "./guide";
 import { renderBoard, type BoardRenderer } from "./board-render";
 import type { BoardState } from "../github/board";
@@ -21,9 +21,20 @@ describe("parseArgs", () => {
 		expect(parseArgs("  dispatch   42  ")).toEqual({ sub: "dispatch", args: ["42"] });
 	});
 
+	it("accepts the renamed commands and their aliases", () => {
+		for (const sub of ["sync", "overview", "round", "status"]) {
+			expect(isKnownSubcommand(sub)).toBe(true);
+		}
+		expect(isKnownSubcommand("promote")).toBe(true);
+		expect(isKnownSubcommand("nonsense")).toBe(false);
+	});
+
 	it("USAGE is a non-empty string", () => {
 		expect(USAGE.length).toBeGreaterThan(0);
 		expect(USAGE).toContain("forge");
+		expect(USAGE).toContain("sync");
+		expect(USAGE).toContain("overview");
+		expect(USAGE).not.toContain("promote");
 	});
 });
 
@@ -33,7 +44,7 @@ describe("FORGE_GUIDE", () => {
 			expect(FORGE_GUIDE).toContain(section);
 		}
 		expect(FORGE_GUIDE).toContain("setup");
-		expect(FORGE_GUIDE).toContain("promote");
+		expect(FORGE_GUIDE).toContain("sync");
 		expect(FORGE_GUIDE).toContain("blocked by");
 	});
 });

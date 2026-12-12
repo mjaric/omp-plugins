@@ -11,13 +11,19 @@
  */
 
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import type { WorkerInfo } from "./commands/kanban-model";
 import { registerForgeCommand } from "./commands/forge-command";
 import { loadConfig } from "./config/forge-config-loader";
 import { registerForgeTools } from "./loop/tools";
+import { recordTaskResults } from "./loop/workers";
 import { createTurnEndHandler } from "./telemetry/telemetry";
+
 export default function forge(pi: ExtensionAPI): void {
-	registerForgeCommand(pi);
+	// Subagents live in this session's async job tree, so the map is per session.
+	const workers = new Map<number, WorkerInfo>();
+	registerForgeCommand(pi, workers);
 	registerForgeTools(pi);
+	registerWorkerTracking(pi, workers);
 	registerTelemetry(pi);
 	pi.logger.info("[forge] extension loaded");
 }
@@ -32,6 +38,15 @@ function isSelfImprovementEnabled(cwd: string): boolean {
 	return config.selfImprovement === true;
 }
 
+/** Record settled `task` subagents so the kanban can name in-progress workers. */
+function registerWorkerTracking(pi: ExtensionAPI, workers: Map<number, WorkerInfo>): void {
+	pi.on("tool_result", (event, ctx) => {
+		if (event.toolName !== "task") return;
+		if (ctx.agent.kind !== "main") return;
+		recordTaskResults(workers, event.details);
+	});
+}
+
 /** Register telemetry handler if self_improvement is enabled. */
 function registerTelemetry(pi: ExtensionAPI): void {
 	const enabled = isSelfImprovementEnabled(process.cwd());
@@ -40,4 +55,3 @@ function registerTelemetry(pi: ExtensionAPI): void {
 	pi.on("turn_end", createTurnEndHandler(pi));
 	pi.logger.info("[forge] self-improvement enabled — telemetry active");
 }
-

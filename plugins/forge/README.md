@@ -87,8 +87,9 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge plan` | — | Query-only round plan: dispatchable / reviewable / promotable / blocked / milestones |
 | `/forge promote` | — | Find unblocked + acceptance-written → move to Ready |
 | `/forge decide <N> <decision text>` | — | Record decision, close issue, report unblocked |
-| `/forge status` | — | One-liner per project (multi-repo) |
-| `/forge round` | TS | Sync board: promote unblocked backlog → Ready, green-CI In progress → In review (undraft), requested-changes In review → back to In progress (rework), merged → Done + local worktree/branch cleanup |
+| `/forge overview` | — | One-liner per project (multi-repo) |
+| `/forge update` | TS | Add missing skills/agents into `.omp/`; existing files are never overwritten |
+| `/forge sync` | TS | Sync board: promote unblocked backlog → Ready, green-CI In progress → In review (undraft), requested-changes In review → back to In progress (rework), merged → Done + local worktree/branch cleanup |
 | `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; offer fixes for stale IDs; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards; remaining failures get an agent fix suggestion |
 | `/forge dispatch <N>` | TS + LLM | Verify blockers, move card, emit orchestrator contract — main agent spawns the worker subagent |
 | `/forge decompose <slice>` | LLM | Spec slice → GitHub issues |
@@ -197,7 +198,7 @@ project_id = "PVT_..."
 The project is resolved automatically from the current directory's git remote
 origin — no manual flag needed. Each coding task belongs to exactly one repo;
 run the forge command from within that repo's working directory (or submodule
-checkout). `/forge status` spans all configured projects.
+checkout). `/forge overview` spans all configured projects.
 
 ## Auth
 

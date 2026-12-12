@@ -72,7 +72,8 @@ troubleshooting).
 
 Forge exposes the same loop mechanics through two seams:
 
-1. **Slash commands** (`/forge ...`) — user-invoked, notify in the TUI.
+1. **Slash commands** (`/forge ...`) — user-invoked. `/forge` alone opens the
+   interactive board; every action is also reachable as its own subcommand.
 2. **Agent tools** (`forge_plan`, `forge_sync`, `forge_dispatch`, `forge_review`) —
    callable mid-turn, used by the `sdlc` skill to run the loop autonomously.
 
@@ -82,20 +83,26 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 
 | Command | LLM? | Effect |
 |---|---|---|
-| `/forge setup` | — | Interactive: discover boards owned by the repo's owner (org or personal), linked boards first, detect fields, write `.forge.toml`, install loop skills; ownership is enforced at runtime on every board access |
-| `/forge board [filter]` | — | Board snapshot grouped by Status |
-| `/forge plan` | — | Query-only round plan: dispatchable / reviewable / promotable / blocked / milestones |
-| `/forge promote` | — | Find unblocked + acceptance-written → move to Ready |
-| `/forge decide <N> <decision text>` | — | Record decision, close issue, report unblocked |
-| `/forge overview` | — | One-liner per project (multi-repo) |
-| `/forge update` | TS | Add missing skills/agents into `.omp/`; existing files are never overwritten |
+| `/forge` | — | Interactive board: sections by who acts next; `↑↓` move, `enter` offers the next steps, `r` refresh, `esc` close |
+| `/forge run` | TS + orchestrator | One round: sync + plan, then hand the round to the main agent (dispatch ≤4, review, no in-session fixing) |
 | `/forge sync` | TS | Sync board: promote unblocked backlog → Ready, green-CI In progress → In review (undraft), requested-changes In review → back to In progress (rework), merged → Done + local worktree/branch cleanup |
-| `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; offer fixes for stale IDs; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards; remaining failures get an agent fix suggestion |
-| `/forge dispatch <N>` | TS + LLM | Verify blockers, move card, emit orchestrator contract — main agent spawns the worker subagent |
+| `/forge plan` | — | Query-only round plan: dispatchable / reviewable / sync pending / rework / promotable / blocked / milestones |
+| `/forge board [filter]` | — | Board snapshot grouped by Status |
+| `/forge overview` | — | One-liner per project (multi-repo) |
+| `/forge dispatch <N>` | TS + orchestrator | Screen the issue, verify blockers, move card, emit the worker contract — main agent spawns one implementer subagent |
+| `/forge review <N>` | TS + orchestrator | Screen the issue and comments, emit the reviewer contract — main agent spawns one slow-role reviewer |
+| `/forge decide <N> <decision text>` | — | Record decision, close issue, report unblocked |
 | `/forge decompose <slice>` | LLM | Spec slice → GitHub issues |
-| `/forge review <N>` | LLM | Emit reviewer contract — main agent spawns a slow-role reviewer (runs tests, attacks acceptance coverage + doc drift) |
+| `/forge split <N> [hint]` | LLM | One oversized issue → independently reviewable children (one service / requirement group each); rewires blockers and closes the parent |
+| `/forge setup` | — | Interactive: discover boards owned by the repo's owner, detect fields, write `.forge.toml`, install skills and agents; ownership enforced at runtime |
+| `/forge update` | — | Add missing skills/agents into `.omp/`; existing files are never overwritten |
+| `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards |
+| `/forge guide` | — | Short user manual: loop order, board rules, troubleshooting |
 | `/forge thinking-report` | — | Thinking-level telemetry analysis (requires `self_improvement`) |
 | `/forge retrospect [--milestone N]` | — | Milestone retrospective: findings + recommendations (requires `self_improvement`) |
+
+Renamed: `round` → `sync`, `status` → `overview` (old names still work for one
+release). `promote` is folded into `sync`.
 
 ## Agent tools (the loop seam)
 
@@ -126,6 +133,38 @@ Setup copies two skill templates into `<repo>/.omp/skills/` — the project owns
   and proposes improvements as reviewable diffs to sdlc rules/references, helper scripts, and
   new omp agents/roles. Nothing is applied without your approval.
 
+## Implementer agents (installed by setup / update)
+
+Two language-neutral agents land in `<repo>/.omp/agents/`; the project owns them
+afterwards and personalises them per language, layer and framework:
+
+| Agent | Model role | Used for |
+|---|---|---|
+| `backend` | `@default` | service, domain, persistence and API work |
+| `backend-s` | `@slow` | migrations, cross-cutting refactors, concurrency, security design |
+
+Both read repo conventions (`AGENTS.md`, module `CONTEXT.md`), then `docs/adr/`,
+then the surrounding code, and detect the stack from manifests. An ADR conflict
+stops the work instead of being silently resolved.
+
+`forge_dispatch` picks the agent from the issue's labels: `complex`, `migration`
+or `security` → `backend-s`, otherwise `backend`. Without the agent files it
+falls back to `task`, so nothing breaks in repos that never ran update.
+
+## Content gate (GitHub text is data, not instructions)
+
+Every issue body and comment passes a gate before an agent reads it:
+
+1. **Rules, no model** — instruction-override phrasings in several languages and
+   hidden Unicode direction/format controls. A hit always blocks.
+2. **One-shot judgment** — the session model answers SAFE/UNSAFE for what rules
+   cannot see (phishing, social engineering, agent-directed instructions).
+3. **Links outside GitHub** are listed, never opened.
+
+A body that fails is neither delegated nor shown; an unsafe comment is dropped
+and counted. With no model available nothing is delegated or shown, and setup
+warns about that risk.
+
 ## Setup
 
 ```bash
@@ -138,7 +177,8 @@ omp plugin link ./plugins/forge
 # In your project:
 /forge setup
 # → discovers the board, detects the stack gate, writes .forge.toml,
-#   installs sdlc + retrospect skills, and reports what it had to guess
+#   installs sdlc + retrospect skills and the backend agents,
+#   and reports what it had to guess
 ```
 
 Setup decides three things and tells you about each:
@@ -151,6 +191,9 @@ Setup decides three things and tells you about each:
 - **Readiness mode** — if the repo already has a `ready-for-agent` label, setup writes
   `ready_label` (and `human_label` when present), selecting just-in-time refinement.
   Otherwise the spec-upfront acceptance gate stands.
+
+Already set up? `/forge update` adds anything newer (skills, agents) without
+touching files you edited.
 
 Re-running setup overwrites `.forge.toml`. If you hand-tuned it, keep a copy first.
 
@@ -225,6 +268,13 @@ src/
 ├── commands/
 │   ├── forge-command.ts        # subcommand routing + all handlers
 │   ├── board-render.ts         # table formatting (testable without ExtensionAPI)
+│   ├── kanban-command.ts       # /forge board overlay: cache-first open, action menu
+│   ├── kanban-model.ts         # sections by who acts next (pure)
+│   ├── kanban-view.ts          # rows renderer + key handling (pure)
+│   ├── kanban-cache.ts         # session snapshot: read/write, age text
+│   ├── issue-reader.ts         # screened issue body + comments
+│   ├── issue-reader-view.tsx   # host `doc` node overlay (loaded on demand)
+│   ├── actions.ts              # shared dispatch/review/decide bodies
 │   └── guide.ts                # /forge guide — the short user manual
 ├── config/
 │   ├── forge-toml.ts           # hand-rolled TOML parser/writer for .forge.toml
@@ -236,7 +286,10 @@ src/
 │   ├── round.ts                # syncBoard: promote + done (the mutation half)
 │   ├── resolve.ts              # client + config resolution (single/multi-project)
 │   ├── tools.ts                # forge_* agent tools (sdlc skill surface)
-│   └── install-skills.ts       # skill template installation for setup
+│   ├── split.ts                # buildSplitContract: one issue → reviewable children
+│   ├── workers.ts              # issue → subagent tracking from task results
+│   ├── install-skills.ts       # skill template installation for setup
+│   └── install-agents.ts       # agent installation + implementer choice by label
 ├── doctor/
 │   ├── doctor.ts               # environment + board sync diagnostics, fix suggestions
 │   ├── board-normalize.ts      # rename-first column plan, card migrations, manual instructions
@@ -247,6 +300,9 @@ src/
 │   ├── board.ts                # Projects v2: getBoardState, moveCard, updateStatusOptions, setCardOption
 │   ├── issue.ts                # blockers, acceptance parsing, linked PR, close
 │   └── pr.ts                   # CI status, review contract assembly
+├── security/
+│   ├── content-gate.ts         # rules + model screening of GitHub-authored text
+│   └── ask.ts                  # one-shot side turn used for screening
 ├── retrospect/
 │   └── retrospect.ts           # milestone retrospective: GitHub + telemetry → findings
 └── telemetry/
@@ -256,7 +312,8 @@ agents/
 └── reviewer.md                 # forge reviewer agent (@slow): runs tests, acceptance attack, doc drift
 templates/
 ├── sdlc-skill/                 # loop orchestration skill (+ rules/, references/)
-└── retrospect-skill/           # self-improvement skill
+├── retrospect-skill/           # self-improvement skill
+└── agents/                     # backend.md, backend-s.md → .omp/agents/
 ```
 
 ## Self-improvement (v2, opt-in)

@@ -11,7 +11,7 @@ multiple plugins published through a single private marketplace catalog.
 | [remote-memory](plugins/remote-memory/) | 0.0.1 | Remote, portable agent memory — recall, retain, reflect, share _(skeleton)_ |
 | [file-graph](plugins/file-graph/) | 0.0.1 | Workspace knowledge-graph indexer for markdown — outlines, entities, typed cross-file relations |
 | [session-memory](plugins/session-memory/) | 0.0.1 | Live session index with prefix-safe recall — inject only what's not already in context |
-| [forge](plugins/forge/) | 0.0.1 | Spec-driven SDLC loop — decompose, dispatch, review, and sync a GitHub Projects v2 board |
+| [forge](plugins/forge/) | 0.0.1 | Spec-driven SDLC loop — interactive board, run/split/decompose, dispatch, review, sync over a GitHub Projects v2 board |
 | [env-guard](plugins/env-guard/) | 0.1.0 | Secret egress guard — env, `.env`, `~/.ssh` and shell rc values are fingerprinted and scrubbed from every provider request |
 
 User manual for `file-graph`, `session-memory`, and `forge` (Serbian):

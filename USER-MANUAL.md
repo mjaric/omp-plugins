@@ -114,17 +114,20 @@ radi uz njih u istoj sesiji (npr. istraživački repo sa spec-om u markdown-u).
 | `/smem config <key> <json>` | session-memory | Postavljanje jednog ključa (vidi §7.4) |
 | `/smem rebuild` | session-memory | Ponovno embedovanje svih chunk-ova (posle promene modela) |
 | `/smem clear` | session-memory | Brisanje svih chunk-ova iz indeksa |
+| `/forge` | forge | Interaktivna tabla: sekcije po tome ko je sledeći na potezu; `enter` nudi korake, `r` osvežava, `esc` zatvara |
+| `/forge run` | forge | Jedan krug: sync + plan, pa predaja kruga orkestratoru |
+| `/forge split <N> [napomena]` | forge | Jedan prevelik issue → manji, zasebno pregledivi issue-i; zatvara roditelja |
+| `/forge update` | forge | Dodaje skill-ove/agente koji nedostaju; postojeće fajlove ne dira |
 | `/forge setup` | forge | Interaktivno otkriva board-ove koje poseduje owner repo-a (org ili lični nalog), linked board-ovi prvi; piše `.forge.toml`, instalira sdlc + retrospect skill-ove; ownership se proverava i pri svakom runtime pristupu board-u |
 | `/forge guide` | forge | Kratak korisnički vodič: redosled petlje, pravila board-a, čitanje plana, troubleshooting |
 | `/forge board [filter]` | forge | Tabela board-a grupisana po Status-u (filteri: `backlog`, `ready`, `in_progress`, `in_review`, `done`, `slice-N`) |
 | `/forge plan` | forge | Plan runde bez mutacija: dispatchable / promotable / blocked / not ready / reviewable / milestone-i |
-| `/forge promote` | forge | Premesta eligible Backlog issue-e u Ready |
-| `/forge dispatch <N>` | forge | Verifikacija blockera, kartica → In progress, ispisuje worker prompt |
-| `/forge review <N>` | forge | LLM review prompt protiv acceptance kriterijuma issue-ja |
-| `/forge round` | forge | Sinhronizacija board-a: promote odblokiranih, green-CI In progress → In review (undraft PR-a), merged PR-ovi → Done |
+| `/forge dispatch <N>` | forge | Provera sadržaja i blockera, kartica → In progress, ugovor za implementera (main agent pokreće subagenta) |
+| `/forge review <N>` | forge | Ugovor za pregledača: acceptance kriterijumi + ljudski komentari; main agent pokreće `reviewer` subagenta |
+| `/forge sync` | forge | Sinhronizacija board-a: promote odblokiranih, green-CI In progress → In review (undraft PR-a), merged PR-ovi → Done (bivši `round`) |
 | `/forge decompose <slice>` | forge | LLM: spec isečak → GitHub issue-i sa acceptance kriterijumima |
 | `/forge decide <N> <tekst>` | forge | Beleži odluku, zatvara issue, javlja šta se odblokiralo |
-| `/forge status` | forge | Jedna linija po konfigurisanom projektu |
+| `/forge overview` | forge | Jedna linija po konfigurisanom projektu (bivši `status`) |
 | `/forge doctor` | forge | Dijagnostika okruženja + board sinhronizacije; nudi ispravke zastarelih ID-jeva |
 | `/forge thinking-report` | forge | Telemetrija misljenja po turn-u (opt-in, `self_improvement`) |
 | `/forge retrospect [--milestone N]` | forge | Retrospektiva milestone-a: nalazi + preporuke (opt-in, `self_improvement`) |
@@ -142,7 +145,7 @@ radi uz njih u istoj sesiji (npr. istraživački repo sa spec-om u markdown-u).
 | `smem_status` | session-memory | — | Zdravlje endpoint lanca, veličina indeksa, aktivni režim |
 | `forge_plan` | forge | — | Plan runde (read-only): dispatchable / promotable / blocked / reviewable / milestone-i |
 | `forge_sync` | forge | — | Promote Backlog → Ready; green-CI In progress → In review (undraft PR-a); requested-changes In review → back to In progress (rework); merged → Done + cleanup merged-PR worktree/branch lokalno (squash-merge aware) |
-| `forge_dispatch` | forge | `issue` | Verifikacija blockera, kartica → In progress, vraća worker prompt (granu `impl/N-<slug-naslova>`) |
+| `forge_dispatch` | forge | `issue` | Verifikacija blockera, kartica → In progress, vraća ugovor za implementera (grana `impl/N-<slug-naslova>`) |
 | `forge_review` | forge | `number` | Acceptance ugovor za issue/PR **+ human review feedback** (verdikti + komentari) |
 
 ---
@@ -239,20 +242,21 @@ ako nešto ne može da se inicijalizuje, sesija nastavlja normalno da radi.
    Done).
 2. U repo-u sa spec-om: `/forge setup` — otkriva board-ove koje poseduje owner repo-a
    (org ili lični nalog), linked board-ovi na vrhu liste, piše `.forge.toml`,
-   instalira `sdlc` i `forge-retrospect` skill-ove u `.omp/skills/`; ownership se
-   ponovo proverava pri svakom pristupu board-u.
+   instalira `sdlc` i `forge-retrospect` skill-ove u `.omp/skills/` i `backend`
+   agente u `.omp/agents/`; ownership se ponovo proverava pri svakom pristupu
+   board-u. Za kasnije dopune: `/forge update`.
 3. `/forge decompose 1` — LLM pretvara prvi slice spec-a u Backlog issue-e sa
    napisanim acceptance kriterijumima.
-4. `/forge promote` — issue-i bez otvorenih blockera i sa napisanom Acceptance
+4. `/forge sync` — issue-i bez otvorenih blockera i sa napisanom Acceptance
    sekcijom prelaze u Ready.
-5. Pokrenite rundu: recite agentu *„pokreni petlju"* (ili `run a round`) — `sdlc`
+5. Pokrenite rundu: `/forge run` (ili recite agentu *„pokreni petlju"*) — `sdlc`
    skill odradi jedan krug: `forge_sync` → `forge_plan` → dispatch do 4 TDD
    worker-a (izolovani worktree-ovi) → review PR-ova (sa human review komentarima)
    → izveštaj. Za kontinuirani rad: `/loop Run one round of the sdlc loop.` —
    svaki yield ponovo pokreće krug. **Vi merge-ujete svaki PR** — to je jedina
    ručna granica. Posle merge-a sync briše worktree/granu automatski.
-6. Stanje u svakom trenutku: `/forge plan` ili `/forge board`; problemi:
-   `/forge doctor`.
+6. Stanje u svakom trenutku: `/forge` (tabla), `/forge plan` ili `/forge board`;
+   problemi: `/forge doctor`. Prevelik issue: `/forge split <N>`.
 
 ---
 
@@ -515,7 +519,7 @@ loop.`; projektne korekcije idu u `.omp/skills/sdlc/rules/`.
   i ostaju nečekirani do implementacije — nečekiran box **ne sprečava**
   promociju.
 - **In progress → In review** — kad worker otvori draft PR i CI postane
-  green, `forge_sync` (ili `/forge round`) prebacuje karticu u In review i
+  green, `forge_sync` (ili `/forge sync`) prebacuje karticu u In review i
   skida draft sa PR-a — review i merge gate postaju vidljivi i actionable.
 - **Dispatch (Ready → In progress)** — samo bez otvorenih blockera; worker
   prompt se sklapa iz issue-ja (Scope + Spec references + Acceptance + gate
@@ -529,7 +533,7 @@ loop.`; projektne korekcije idu u `.omp/skills/sdlc/rules/`.
 | Sekcija plana | Značenje | Akcija |
 |---|---|---|
 | Dispatchable | Ready + odblokirano | worker-i mogu odmah da krenu |
-| Promotable | Backlog + odblokirano + napisana Acceptance | `/forge promote` ili `round` |
+| Promotable | Backlog + odblokirano + napisana Acceptance | `/forge sync` |
 | Blocked | otvoreni blockeri, navedeni po issue-u | sačekati ili `/forge decide` |
 | Not ready | Backlog bez napisane Acceptance sekcije | dopunite telo issue-ja |
 | Reviewable | In review sa linkovanim PR-om | `/forge review <N>` |
@@ -551,7 +555,7 @@ spec_id_prefix = "REQ"
 **Multi-project (git submodules):** `[workspace] type = "submodules"` + niz
 `[[projects]]` sa istim poljima po projektu. Projekat se rešava automatski iz
 git remote origin direktorijuma u kojem ste — bez ručnih flag-ova;
-`/forge status` pokriva sve projekte.
+`/forge overview` pokriva sve projekte.
 
 **Self-improvement (opt-in):** `self_improvement = true` uključuje telemetriju
 po turn-u (`/forge thinking-report`) i retrospektive (`/forge retrospect`);

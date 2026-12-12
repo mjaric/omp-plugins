@@ -11,6 +11,7 @@ function plan(overrides: Partial<ForgePlan> = {}): ForgePlan {
     notReady: [],
     promotable: [],
     reviewable: [],
+    syncable: [],
     rework: [],
     inProgress: [],
     needsDecision: [],
@@ -49,6 +50,7 @@ describe("buildKanbanModel", () => {
         inProgress: [3],
         reviewable: [{ issue: 4, title: "review", pr: 40, ci: "pass" }],
         rework: [{ issue: 5, title: "rework", pr: 50 }],
+        syncable: [{ issue: 7, title: "awaiting sync", pr: 70, ci: "pass" }],
         blocked: [{ issue: 6, title: "blocked", status: "Todo", openBlockers: [1] }],
       }),
       emptyState(),
@@ -63,7 +65,7 @@ describe("buildKanbanModel", () => {
       "waiting",
     ]);
     expect(model.sections.find((s) => s.id === "review")?.items.map((i) => i.issue)).toEqual([
-      4, 5,
+      4, 5, 7,
     ]);
   });
 

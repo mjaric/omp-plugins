@@ -139,5 +139,8 @@ function reviewItems(plan: ForgePlan): KanbanItem[] {
   const rework = plan.rework.map((r) =>
     item(r.issue, r.title, `PR #${r.pr} \u00B7 changes requested`),
   );
-  return [...reviewed, ...rework];
+  const syncable = plan.syncable.map((s) =>
+    item(s.issue, s.title, `PR #${s.pr} \u00B7 CI ${s.ci} \u00B7 awaiting sync`),
+  );
+  return [...reviewed, ...rework, ...syncable];
 }

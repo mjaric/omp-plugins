@@ -8,6 +8,7 @@ const base: ForgePlan = {
 	notReady: [],
 	promotable: [],
 	reviewable: [],
+	syncable: [],
 	rework: [],
 	inProgress: [],
 	needsDecision: [],

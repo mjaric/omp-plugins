@@ -175,5 +175,8 @@ export function describeSetup(config: SetupConfig, stack: string): string[] {
 	} else {
 		notes.push("spec-upfront readiness: an issue needs a written ## Acceptance section");
 	}
+	notes.push(
+		"issue text is screened before an agent reads it: without a model no issue can be delegated or shown, and a malicious issue could otherwise steer the agent",
+	);
 	return notes;
 }

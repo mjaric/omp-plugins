@@ -1,19 +1,25 @@
 /**
- * Issue dispatch — verify blockers, move the card, build the worker prompt.
+ * Issue dispatch — verify blockers, screen the issue, move the card, build
+ * the worker prompt.
  *
  * Shared by `/forge dispatch` (slash command) and the `forge_dispatch`
  * agent tool. No LLM call: the returned prompt is handed to the main
  * agent, which spawns the worker as a subagent and only orchestrates.
+ *
+ * The issue body passes the content gate before anything moves: an issue
+ * that fails is never delegated, and its card stays where it was.
  */
 
 import type { SingleProjectConfig } from "../config/forge-toml";
 import { moveCard } from "../github/board";
 import { getBlockers, getIssueTitleAndBody } from "../github/issue";
 import type { ForgeGitHubClient } from "../github/client";
+import { screenContent, type Ask } from "../security/content-gate";
 
 export type DispatchResult =
-	| { ok: true; prompt: string }
-	| { ok: false; error: string };
+  | { ok: true; prompt: string }
+  | { ok: false; error: string };
+
 
 /** Slugify an issue title into a branch-suffix token. Exported for testing. */
 export function slugifyTitle(title: string): string {
@@ -58,10 +64,10 @@ export function buildWorkerPrompt(
  * Wrap a worker prompt into an orchestrator instruction: the main agent
  * spawns the worker as a subagent and never implements in-session.
  */
-export function orchestratorDispatchPrompt(workerPrompt: string): string {
+export function orchestratorDispatchPrompt(workerPrompt: string, agent = "task"): string {
 	return [
 		"You are the orchestrator for this dispatch — do NOT implement it yourself.",
-		"Spawn ONE worker subagent via `task`: `agent: \"task\"`, `isolated: true`,",
+		`Spawn ONE implementer subagent via \`task\`: \`agent: "${agent}"\`, \`isolated: true\`,`,
 		"`task` = the worker prompt below verbatim.",
 		"",
 		"While it runs: supervise via the Agent Hub; on errors steer the worker",
@@ -81,17 +87,26 @@ export function orchestratorDispatchPrompt(workerPrompt: string): string {
  * are open.
  */
 export async function dispatchIssue(
-	client: ForgeGitHubClient,
-	config: SingleProjectConfig,
-	issueNum: number,
+  client: ForgeGitHubClient,
+  config: SingleProjectConfig,
+  issueNum: number,
+  ask: Ask | null = null,
 ): Promise<DispatchResult> {
-	const blockers = await getBlockers(client, config.repo, issueNum);
-	if (blockers.openBlockers.length > 0) {
-		const list = blockers.openBlockers.map((n) => `#${n}`).join(", ");
-		return { ok: false, error: `#${issueNum} blocked by open issues: ${list}.` };
-	}
+  const blockers = await getBlockers(client, config.repo, issueNum);
+  if (blockers.openBlockers.length > 0) {
+    const list = blockers.openBlockers.map((n) => `#${n}`).join(", ");
+    return { ok: false, error: `#${issueNum} blocked by open issues: ${list}.` };
+  }
 
-	await moveCard(client, config, issueNum, "in_progress");
-	const issue = await getIssueTitleAndBody(client, config.repo, issueNum);
-	return { ok: true, prompt: buildWorkerPrompt(config, issueNum, issue.title, issue.body) };
+  const issue = await getIssueTitleAndBody(client, config.repo, issueNum);
+  const screening = await screenContent(issue.body, ask);
+  if (!screening.ok) {
+    return {
+      ok: false,
+      error: `#${issueNum} was not delegated: ${screening.reason}. Read it on GitHub before dispatching it.`,
+    };
+  }
+
+  await moveCard(client, config, issueNum, "in_progress");
+  return { ok: true, prompt: buildWorkerPrompt(config, issueNum, issue.title, issue.body) };
 }

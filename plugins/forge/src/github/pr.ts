@@ -5,6 +5,7 @@
 
 import type { ForgeGitHubClient } from "./client";
 import { getIssueTitleAndBody, getLinkedPr } from "./issue";
+import { screenContent, type Ask } from "../security/content-gate";
 
 export type CiState = "pass" | "fail" | "pending" | "none";
 
@@ -255,22 +256,69 @@ export interface FullReviewContract extends ReviewContract {
 	feedback: ReviewFeedback;
 }
 
+/** Review contract assembly refused because GitHub-authored text failed screening. */
+export class UnsafeReviewContentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsafeReviewContentError";
+  }
+}
+
+/** Screen the issue body; the review contract is built only from text that passed. */
+async function screenedBody(
+  client: ForgeGitHubClient,
+  repo: string,
+  number: number,
+  ask: Ask | null,
+): Promise<string> {
+  const { body } = await getIssueTitleAndBody(client, repo, number);
+  const result = await screenContent(body, ask);
+  if (!result.ok) {
+    throw new UnsafeReviewContentError(
+      `#${number} was not reviewed: ${result.reason}. Read it on GitHub before requesting a review.`,
+    );
+  }
+  return body;
+}
+
+/** Keep only the review comments that passed screening; drop the rest. */
+async function screenedFeedback(
+  feedback: ReviewFeedback,
+  ask: Ask | null,
+): Promise<ReviewFeedback> {
+  const keep = async (text: string): Promise<boolean> => (await screenContent(text, ask)).ok;
+  const reviews: ReviewFeedback["reviews"] = [];
+  for (const review of feedback.reviews) {
+    if (await keep(review.body)) reviews.push(review);
+  }
+  const comments: ReviewFeedback["comments"] = [];
+  for (const comment of feedback.comments) {
+    if (await keep(comment.body)) comments.push(comment);
+  }
+  return { requestedChanges: feedback.requestedChanges, reviews, comments };
+}
+
 /**
  * Assemble the full review contract for an issue or PR number: fetch
  * the issue/PR body (sections) plus human review feedback. Resolves
  * issue numbers to their linked PR for feedback lookup.
+ *
+ * Every piece of GitHub-authored text passes the content gate first: a body
+ * that fails refuses the review, and a comment that fails is left out.
  */
 export async function assembleReviewContract(
-	client: ForgeGitHubClient,
-	repo: string,
-	number: number,
+  client: ForgeGitHubClient,
+  repo: string,
+  number: number,
+  ask: Ask | null = null,
 ): Promise<FullReviewContract> {
-	const { body } = await getIssueTitleAndBody(client, repo, number);
-	const contract = buildReviewContract(number, body);
+  const body = await screenedBody(client, repo, number, ask);
+  const contract = buildReviewContract(number, body);
 
-	const pr = await resolvePrNumber(client, repo, number);
-	const feedback = pr === null ? EMPTY_FEEDBACK : await getReviewFeedback(client, repo, pr);
-	return { ...contract, pr, feedback };
+  const pr = await resolvePrNumber(client, repo, number);
+  const rawFeedback = pr === null ? EMPTY_FEEDBACK : await getReviewFeedback(client, repo, pr);
+  const feedback = await screenedFeedback(rawFeedback, ask);
+  return { ...contract, pr, feedback };
 }
 
 /** Resolve a number to a PR number: itself when it is a PR, else the linked PR. */

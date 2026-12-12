@@ -23,7 +23,13 @@ import { buildForgePlan, capDispatchable, formatForgePlan } from "./plan";
 import { dispatchIssue } from "./dispatch";
 import { syncBoard, formatSyncReport } from "./round";
 import { resolveForge } from "./resolve";
-import { assembleReviewContract, buildReviewerPrompt, formatReviewContract } from "../github/pr";
+import {
+	assembleReviewContract,
+	buildReviewerPrompt,
+	formatReviewContract,
+	UnsafeReviewContentError,
+} from "../github/pr";
+import { askFromContext } from "../security/ask";
 
 /** Max concurrent workers the loop may dispatch (see AGENTS.md / skill). */
 const MAX_WORKERS = 4;
@@ -105,7 +111,7 @@ export function registerForgeTools(pi: ExtensionAPI): void {
 			if (resolved.ok === false) {
 				return errorResult(`forge dispatch: ${resolved.error}`);
 			}
-			const result = await dispatchIssue(resolved.client, resolved.config, params.issue);
+			const result = await dispatchIssue(resolved.client, resolved.config, params.issue, askFromContext(ctx, (m) => pi.logger.warn(`[forge] ${m}`)));
 			if (result.ok === false) {
 				return errorResult(`forge dispatch: ${result.error}`);
 			}
@@ -134,7 +140,20 @@ export function registerForgeTools(pi: ExtensionAPI): void {
 			if (resolved.ok === false) {
 				return errorResult(`forge review: ${resolved.error}`);
 			}
-			const full = await assembleReviewContract(resolved.client, resolved.config.repo, params.number);
+			let full;
+			try {
+				full = await assembleReviewContract(
+					resolved.client,
+					resolved.config.repo,
+					params.number,
+					askFromContext(ctx, (m) => pi.logger.warn(`[forge] ${m}`)),
+				);
+			} catch (error) {
+				if (error instanceof UnsafeReviewContentError) {
+					return errorResult(`forge review: ${error.message}`);
+				}
+				throw error;
+			}
 			const contractStr = formatReviewContract(full, full.feedback);
 			const prompt = buildReviewerPrompt(contractStr, full.pr ?? params.number);
 			return {

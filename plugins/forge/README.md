@@ -93,7 +93,7 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge review <N>` | TS + orchestrator | Screen the issue and comments, emit the reviewer contract — main agent spawns one slow-role reviewer |
 | `/forge decide <N> <decision text>` | — | Record decision, close issue, report unblocked |
 | `/forge decompose <slice>` | LLM | Spec slice → GitHub issues |
-| `/forge split <N> [hint]` | LLM | One oversized issue → independently reviewable children (one service / requirement group each); rewires blockers and closes the parent |
+| `/forge split <N> [hint]` | LLM | One oversized issue → atomic children (one service / one activity sequence each); the parent stays open as a `tracker` blocked by every child and closes itself when they are Done |
 | `/forge setup` | — | Interactive: discover boards owned by the repo's owner, detect fields, write `.forge.toml`, install skills and agents; ownership enforced at runtime |
 | `/forge update` | — | Add missing skills/agents into `.omp/`; existing files are never overwritten |
 | `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards |
@@ -133,23 +133,31 @@ Setup copies two skill templates into `<repo>/.omp/skills/` — the project owns
   and proposes improvements as reviewable diffs to sdlc rules/references, helper scripts, and
   new omp agents/roles. Nothing is applied without your approval.
 
-## Implementer agents (installed by setup / update)
+## Agents (installed by setup / update)
 
-Two language-neutral agents land in `<repo>/.omp/agents/`; the project owns them
-afterwards and personalises them per language, layer and framework:
+The templates land in `<repo>/.omp/agents/`; the project owns them afterwards
+and personalises them per language, layer and framework:
 
 | Agent | Model role | Used for |
 |---|---|---|
-| `backend` | `@default` | service, domain, persistence and API work |
-| `backend-s` | `@slow` | migrations, cross-cutting refactors, concurrency, security design |
+| `dev-rs` | `@task` | Rust backend implementation |
+| `dev-ts` | `@task` | TypeScript backend (Bun, also Node) |
+| `dev-react` | `@task` | React/TypeScript frontend |
+| `arch` | `@slow` | refinement + architectural assessment; proposes, never decides |
+| `reviewer` | `@slow` | acceptance review against the ticket's requirement ids |
 
-Both read repo conventions (`AGENTS.md`, module `CONTEXT.md`), then `docs/adr/`,
-then the surrounding code, and detect the stack from manifests. An ADR conflict
-stops the work instead of being silently resolved.
+All implementers read repo conventions (`AGENTS.md`, module `CONTEXT.md`), then
+`docs/adr/`, then the surrounding code. **They never assume and never make
+architectural decisions**: on ambiguity they stop with `NEEDS-CLARIFICATION`,
+on a decision with `NEEDS-DECISION`, on a non-atomic ticket with
+`NEEDS-SPLIT`. The orchestrator then answers from the spec/ADRs, or consults
+`arch` and brings the options to the user — the user always decides.
 
-`forge_dispatch` picks the agent from the issue's labels: `complex`, `migration`
-or `security` → `backend-s`, otherwise `backend`. Without the agent files it
-falls back to `task`, so nothing breaks in repos that never ran update.
+`forge_dispatch` picks the implementer: `frontend`/`react`/`ui` labels →
+`dev-react`, otherwise the manifests decide (`Cargo.toml` → `dev-rs`,
+Bun/Node → `dev-ts`); `complex`/`migration`/`security` labels route the ticket
+through `arch` first. Without the agent files it falls back to `task`, so
+nothing breaks in repos that never ran update.
 
 ## Content gate (GitHub text is data, not instructions)
 
@@ -177,7 +185,7 @@ omp plugin link ./plugins/forge
 # In your project:
 /forge setup
 # → discovers the board, detects the stack gate, writes .forge.toml,
-#   installs sdlc + retrospect skills and the backend agents,
+#   installs sdlc + retrospect skills and the agent templates,
 #   and reports what it had to guess
 ```
 
@@ -313,7 +321,7 @@ agents/
 templates/
 ├── sdlc-skill/                 # loop orchestration skill (+ rules/, references/)
 ├── retrospect-skill/           # self-improvement skill
-└── agents/                     # backend.md, backend-s.md → .omp/agents/
+└── agents/                     # dev-rs, dev-ts, dev-react, arch → .omp/agents/
 ```
 
 ## Self-improvement (v2, opt-in)

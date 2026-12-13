@@ -78,14 +78,19 @@ export function formatAgentInstallReport(report: AgentInstallReport): string {
   return lines.length === 0 ? "no agent templates found" : lines.join("\n");
 }
 
-/** Labels that mark work needing senior judgement. */
-const SENIOR_LABELS = new Set(["complex", "migration", "security"]);
+/** Labels that route a ticket to the frontend implementer. */
+const FRONTEND_LABELS = new Set(["frontend", "react", "ui"]);
+
+/** Labels that signal an architectural consult (`arch`) before implementation. */
+export const ARCH_CONSULT_LABELS = new Set(["complex", "migration", "security"]);
 
 /**
  * Which implementer agent to name in an orchestrator contract.
  *
- * A project that installed the templates gets `backend`; a senior-level ticket
- * gets `backend-s`. Without the agent files, `task` keeps working unchanged.
+ * Labels route frontend work to `dev-react`; otherwise the repo's manifests
+ * pick the stack: `Cargo.toml` → `dev-rs`, Bun/Node → `dev-ts`. Only agents
+ * actually installed in `.omp/agents/` are named; without them, `task` keeps
+ * working unchanged.
  */
 export function implementerAgent(
   cwd: string,
@@ -93,8 +98,18 @@ export function implementerAgent(
   fs: Pick<AgentFs, "exists"> = realFs,
 ): string {
   const agentsDir = join(cwd, ".omp", "agents");
-  const senior = labels.some((label) => SENIOR_LABELS.has(label.toLowerCase()));
-  if (senior && fs.exists(join(agentsDir, "backend-s.md"))) return "backend-s";
-  if (fs.exists(join(agentsDir, "backend.md"))) return "backend";
+  const installed = (name: string) => fs.exists(join(agentsDir, `${name}.md`));
+  const lowered = labels.map((label) => label.toLowerCase());
+  if (lowered.some((label) => FRONTEND_LABELS.has(label)) && installed("dev-react")) {
+    return "dev-react";
+  }
+  if (fs.exists(join(cwd, "Cargo.toml")) && installed("dev-rs")) return "dev-rs";
+  const jsStack = ["bun.lock", "bunfig.toml", "package.json"].some((f) => fs.exists(join(cwd, f)));
+  if (jsStack && installed("dev-ts")) return "dev-ts";
   return "task";
+}
+
+/** Whether an issue's labels ask for an `arch` consult before dispatch. */
+export function needsArchConsult(labels: readonly string[]): boolean {
+  return labels.some((label) => ARCH_CONSULT_LABELS.has(label.toLowerCase()));
 }

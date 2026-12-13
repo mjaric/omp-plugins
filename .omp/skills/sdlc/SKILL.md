@@ -1,6 +1,6 @@
 ---
 name: sdlc
-description: Run ONE round of the spec-driven SDLC loop — sync the board, read the plan, dispatch TDD workers (max 4, isolated worktrees), review PRs, report. Triggers on "run a round", "run one round", "run the sdlc loop", "start the sdlc loop", "pokreni petlju", "jedan krug". Designed to be driven repeatedly by `/loop`; never loops internally.
+description: Run ONE round of the spec-driven SDLC loop — sync the board, read the plan, dispatch TDD implementers (max 4, isolated worktrees), review PRs, escalate decisions, report. Triggers on "run a round", "run one round", "run the sdlc loop", "start the sdlc loop", "pokreni petlju", "jedan krug". Designed to be driven repeatedly by `/loop`; never loops internally.
 ---
 
 # SDLC Round
@@ -13,8 +13,9 @@ The forge plugin does all deterministic GitHub work (board reads/writes,
 blocker checks, CI status). You do the reasoning: what to dispatch, spawning
 workers and reviewers, routing findings.
 
-**You are the orchestrator, never the implementer or the reviewer.** All code
-writing and reviewing happens in subagents you spawn. Your jobs: drive the
+**You are the orchestrator, never the implementer, the reviewer, or the
+architect.** All code writing and reviewing happens in subagents you spawn,
+and architectural questions go to `arch` + the user — never to your own guess. Your jobs: drive the
 board tools, spawn and supervise workers/reviewers, steer them when they err
 (`write agent://<id>`), record durable insights (`retain` / `learn`) so later
 sessions benefit, and keep the user informed — progress, findings, blockers.
@@ -27,7 +28,7 @@ sessions benefit, and keep the user informed — progress, findings, blockers.
 | `forge_plan` | Round plan: dispatchable / reviewable / rework / promotable / blocked / needs-decision / milestones | No |
 | `forge_dispatch {issue}` | Verify unblocked, card → In progress, returns the worker prompt | Yes |
 | `forge_review {number}` | Acceptance review contract (includes human review feedback) for an issue/PR | No |
-| `task` | Spawn worker (`agent: "task"`, isolated) / reviewer (`agent: "reviewer"`, `@slow`) subagents | Yes |
+| `task` | Spawn implementer (`dev-rs`/`dev-ts`/`dev-react` — the contract names it), reviewer (`reviewer`, `@slow`) or architect (`arch`, `@slow`) subagents | Yes |
 | `hub` | Watch in-flight worker jobs (`wait`); route findings back (`send`) | — |
 
 Never call `gh` for board or blocker checks — forge tools do it deterministically
@@ -66,16 +67,26 @@ source of truth, so your next round simply adapts.
    the worker (`hub send` if parked, else a follow-up `task` with the contract's
    Human review feedback section) so it can push fixes. Do NOT re-dispatch.
 6. **Dispatch** everything `dispatchable`, capped at 4:
-   - `forge_dispatch {issue}` per issue → worker prompts.
-   - ONE `task` call with parallel `tasks[]`: each `agent: "task"`,
-     `isolated: true`, `task` = the returned prompt verbatim.
-   - Worker contract is already in the prompt (branch rule, TDD, gate, draft
-     PR `Fixes #N`). Add nothing unless `rules/` says so.
-   - If `rules/` names a stack-specific agent (e.g. `rust-impl`) and it
-     exists, use it instead of `task`.
-   - Workers update docs the change makes stale in the same PR (the worker
-     prompt requires it); the reviewer verifies — you never edit code yourself.
-7. **Settle in-flight work** — if workers are still running and nothing else
+   - `forge_dispatch {issue}` per issue → orchestrator contracts that already
+     name the right implementer (`dev-rs`/`dev-ts`/`dev-react`, `task` as
+     fallback) and the escalation protocol.
+   - ONE `task` call with parallel `tasks[]`: each `isolated: true`,
+     `task` = the returned prompt verbatim.
+   - The contract carries the rules (branch, TDD, gate, draft PR `Fixes #N`,
+     NEEDS-CLARIFICATION / NEEDS-DECISION / NEEDS-SPLIT stops). Add nothing
+     unless `rules/` says so.
+   - Workers update docs the change makes stale in the same PR (the contract
+     requires it); the reviewer verifies — you never edit code yourself.
+7. **Handle escalations** — a worker that stops with NEEDS-* returns control:
+   - `NEEDS-CLARIFICATION`: answer it from the spec/ADRs with the citation and
+     resume the worker; only escalate to the user when the sources do not answer.
+   - `NEEDS-DECISION`: spawn ONE `arch` subagent for the assessment (options,
+     tradeoffs, ADR draft). Present it to the user — the user decides and may
+     propose their own solution. Record the decision (`/forge decide N <text>`
+     or an issue comment + accepted ADR), then resume/re-dispatch.
+   - `NEEDS-SPLIT`: the ticket is not atomic — `/forge split N`.
+   Never decide architecturally yourself; never let an escalation die silently.
+8. **Settle in-flight work** — if workers are still running and nothing else
    is actionable, `hub wait` on their jobs so their results land this round;
    then re-run steps 1–4 once before reporting. If waiting is unavailable,
    yield — results wake the session and the next round picks them up.
@@ -103,6 +114,25 @@ Before the first dispatch of a session, read:
   Read when relevant to a decision.
 
 If neither has content, this protocol stands as-is.
+
+## Refinement, not waterfall
+
+The loop is agile: spec, modelling/refinement, planning and implementation
+are three intersecting circles, not phases. Every round may feed back:
+
+- A review finding or a NEEDS-DECISION exposes a spec/model gap → refine the
+  spec or model (with `arch` + the user), then add or edit tickets — refinement
+  is exactly this: tickets get sharper each iteration, never frozen.
+- Structure: epics first; a user story aims at one requirement or use case;
+  when it is still too big, its activity sequences become sub-issues. Split
+  until each ticket is one small atomic change that keeps the invariants
+  (`/forge split N`; the parent stays a blocked tracker and closes itself when
+  children are Done).
+- The milestone is the focus; plan only as far ahead as it needs.
+- Trace links keep the feedback honest: every ticket `Satisfies REQ-…` with
+  named tests, the reviewer verdicts those ids, the retrospect reads the trace.
+- The human is in the loop at three points: writing/refining the spec,
+  deciding escalated questions, and the final code check + merge.
 
 ## Readiness mode
 

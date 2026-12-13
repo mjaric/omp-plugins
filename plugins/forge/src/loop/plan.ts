@@ -15,7 +15,7 @@ import { getBoardState, type BoardItem } from "../github/board";
 import { getIssueDetail, getLinkedPr } from "../github/issue";
 import { getCiStatus, getReviewFeedback, type CiState } from "../github/pr";
 import type { ForgeGitHubClient } from "../github/client";
-import { assessReadiness } from "../github/readiness";
+import { assessReadiness, isTracker } from "../github/readiness";
 
 /** A Ready issue eligible for dispatch (blockers re-verified). */
 export interface DispatchableItem {
@@ -139,6 +139,9 @@ async function classifyReady(
 	notReady: NotReadyItem[],
 ): Promise<void> {
 	const detail = await getIssueDetail(client, config.repo, item.issueNumber);
+	if (isTracker(detail.labels) && detail.blockers.openBlockers.length === 0) {
+		return; // split parent with all children done — sync closes it
+	}
 	if (detail.blockers.openBlockers.length > 0) {
 		blocked.push({
 			issue: item.issueNumber,
@@ -171,6 +174,9 @@ async function classifyBacklog(
 	promotable: PromotableItem[],
 ): Promise<void> {
 	const detail = await getIssueDetail(client, config.repo, item.issueNumber);
+	if (isTracker(detail.labels) && detail.blockers.openBlockers.length === 0) {
+		return; // split parent with all children done — sync closes it
+	}
 	if (detail.blockers.openBlockers.length > 0) {
 		blocked.push({
 			issue: item.issueNumber,
@@ -362,7 +368,12 @@ export function buildRoundContract(plan: ForgePlan, maxWorkers: number, agent = 
 		review.length > 0 ? numbered(review) : "- (nothing to review)",
 		"",
 		"3. Findings from a reviewer go to a NEW worker subagent on the same branch; never patch them yourself.",
-		"4. Report: dispatched, reviewed, findings, decisions needed, milestone progress.",
+		"   The reviewer verdict names requirement ids: satisfied / not satisfied / not verified.",
+		"4. Escalations: a worker returning NEEDS-CLARIFICATION gets answered from the spec/ADRs",
+		"   (cite the source). NEEDS-DECISION: do NOT decide — spawn ONE `arch` subagent, present",
+		"   its assessment, the USER decides (issue comment; ADR when architectural). NEEDS-SPLIT:",
+		"   the ticket is not atomic — `/forge split <issue>`. Feed any spec gap back to refinement.",
+		"5. Report: dispatched, reviewed, findings, decisions needed, milestone progress.",
 	);
 	if (plan.idle) lines.push("", "The board is idle — report that and stop; do not invent work.");
 	return lines.join("\n");

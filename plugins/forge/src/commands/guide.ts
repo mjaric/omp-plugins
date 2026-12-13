@@ -16,8 +16,9 @@ THE LOOP (in order)
                gate, write .forge.toml, install sdlc + forge-retrospect skills.
                Offers to add missing Status columns (confirmed); declining
                prints manual steps. Read its warnings: they name guessed columns.
-  split N      one oversized issue -> smaller, independently reviewable issues
-               (one service / one requirement group each); closes the parent
+  split N      one oversized issue -> atomic children (one service / one
+               activity sequence each); parent stays open as a blocked tracker
+               and closes automatically when all children are Done
   update       add missing skills/agents to this repo; existing files kept
   run          one round: sync + plan, then hand the round to the orchestrator
   sync         sync the board (promote unblocked; green-CI In progress -> In review;

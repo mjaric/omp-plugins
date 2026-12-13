@@ -12,8 +12,8 @@
 
 import type { SingleProjectConfig } from "../config/forge-toml";
 import { getBoardState } from "../github/board";
-import { getIssueDetail, getLinkedPr } from "../github/issue";
-import { assessReadiness } from "../github/readiness";
+import { assessReadiness, isTracker } from "../github/readiness";
+import { closeIssueWithComment, getIssueDetail, getLinkedPr } from "../github/issue";
 import { getCiStatus, getReviewFeedback, markReadyForReview } from "../github/pr";
 import { moveCard } from "../github/board";
 import { rolesShareColumn } from "../github/status-vocabulary";
@@ -27,6 +27,8 @@ export interface SyncReport {
 	toReview: number[];
 	/** Bounced In review → In progress because a reviewer requested changes. */
 	rework: number[];
+	/** Split-parent trackers closed because every child issue is done. */
+	trackersClosed: number[];
 	blockedCount: number;
 	cleanup: CleanupReport | null;
 }
@@ -78,12 +80,31 @@ export async function syncBoard(
 		rework.push(item.issueNumber);
 	}
 
-	// 4. Unblocked + acceptance-complete Backlog → Ready
+	// 4. Unblocked + acceptance-complete Backlog → Ready; trackers → close when children are done
 	const promoted: number[] = [];
+	const trackersClosed: number[] = [];
 	let blockedCount = 0;
-	const backlogItems = state.items.filter((i) => i.role === "backlog" && i.state === "OPEN");
-	for (const item of backlogItems) {
+	const candidateItems = state.items.filter(
+		(i) => (i.role === "backlog" || i.role === "ready") && i.state === "OPEN",
+	);
+	for (const item of candidateItems) {
 		const detail = await getIssueDetail(client, config.repo, item.issueNumber);
+		if (isTracker(detail.labels)) {
+			const childrenDone =
+				detail.blockers.allBlockers.length > 0 && detail.blockers.openBlockers.length === 0;
+			if (childrenDone) {
+				await closeIssueWithComment(
+					client,
+					config.repo,
+					item.issueNumber,
+					"forge sync: every sub-issue is done — closing the tracker.",
+				);
+				await moveCard(client, config, item.issueNumber, "done");
+				trackersClosed.push(item.issueNumber);
+			}
+			continue;
+		}
+		if (item.role !== "backlog") continue;
 		if (detail.blockers.openBlockers.length > 0) {
 			blockedCount += 1;
 			continue;
@@ -106,7 +127,7 @@ export async function syncBoard(
 		? await cleanupAfterMerge(cwd, mergedHeadRefs)
 		: null;
 
-	return { promoted, done, toReview, rework, blockedCount, cleanup };
+	return { promoted, done, toReview, rework, trackersClosed, blockedCount, cleanup };
 }
 
 /** Head branch of an issue's merged PR (squash-merges git cannot detect). */
@@ -141,6 +162,7 @@ export function formatSyncReport(report: SyncReport): string {
 		`  Rework (bounced):   ${list(report.rework)}`,
 		`  Done (merged):      ${list(report.done)}`,
 		`  Blocked (Backlog):  ${report.blockedCount}`,
+		`  Trackers closed:    ${list(report.trackersClosed)}`,
 	];
 	if (report.cleanup !== null) {
 		lines.push(formatCleanupLines(report.cleanup));

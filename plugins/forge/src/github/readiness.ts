@@ -23,9 +23,18 @@ export interface ReadinessVerdict {
 	missing: string[];
 }
 
+/** Label that marks a split parent: a tracker, never implementation work. */
+export const TRACKER_LABEL = "tracker";
+
+/** True when an issue's labels mark it as a tracker. */
+export function isTracker(labels: readonly string[]): boolean {
+	return labels.includes(TRACKER_LABEL);
+}
+
 /**
  * Decide readiness from acceptance and labels.
  *
+ * A tracker parent is never ready — sync closes it when its children are done.
  * With `readyLabel` configured, the label is the gate and acceptance is not
  * consulted: a placeholder is deliberately unwritten until pickup. A human-only
  * label always holds the ticket back, whatever else is set.
@@ -36,6 +45,9 @@ export function assessReadiness(
 	readyLabel?: string,
 	humanLabel?: string,
 ): ReadinessVerdict {
+	if (isTracker(labels)) {
+		return { ready: false, missing: ["tracker — closes when its children are Done"] };
+	}
 	if (humanLabel !== undefined && labels.includes(humanLabel)) {
 		return { ready: false, missing: [`labelled ${humanLabel} — a person must do this`] };
 	}

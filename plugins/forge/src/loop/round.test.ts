@@ -36,6 +36,7 @@ interface BoardItemSpec {
 interface IssueSpec {
 	state: string;
 	body: string;
+	labels?: string[];
 }
 
 /** Mock client: board via graphql, issues via rest, moves recorded. */
@@ -48,10 +49,12 @@ function mockClient(opts: {
 	drafts?: Record<number, boolean>;
 	reviews?: Record<number, Array<{ state: string; user: string; body?: string }>>;
 	headRefs?: Record<number, string>;
-}): ForgeGitHubClient & { movedCards: Array<{ issue: number; status: string }>; undrafted: number[] } {
+}): ForgeGitHubClient & { movedCards: Array<{ issue: number; status: string }>; undrafted: number[]; comments: Array<{ issue: number; body: string }>; closed: number[] } {
 	const issues = opts.issues ?? {};
 	const movedCards: Array<{ issue: number; status: string }> = [];
 	const undrafted: number[] = [];
+	const comments: Array<{ issue: number; body: string }> = [];
+	const closed: number[] = [];
 	const statusByOption: Record<string, string> = {
 		opt_backlog: "backlog",
 		opt_ready: "ready",
@@ -63,8 +66,17 @@ function mockClient(opts: {
 		rest: {
 			issues: {
 				get: async (params: { issue_number: number }) => ({
-					data: issues[params.issue_number] ?? { state: "closed", body: "" },
+					data: {
+						...(issues[params.issue_number] ?? { state: "closed", body: "" }),
+						labels: (issues[params.issue_number]?.labels ?? []).map((name) => ({ name })),
+					},
 				}),
+				createComment: async (params: { issue_number: number; body: string }) => {
+					comments.push({ issue: params.issue_number, body: params.body });
+				},
+				update: async (params: { issue_number: number; state: string }) => {
+					if (params.state === "closed") closed.push(params.issue_number);
+				},
 				listComments: async () => ({ data: [] }),
 				listEventsForTimeline: async (params: { issue_number: number }) => ({
 					data: opts.linkedPr?.[params.issue_number] !== undefined
@@ -155,6 +167,8 @@ function mockClient(opts: {
 		},
 		movedCards,
 		undrafted,
+		comments,
+		closed,
 	};
 }
 
@@ -197,6 +211,27 @@ describe("syncBoard", () => {
 		expect(client.movedCards).toEqual([{ issue: 1, status: "ready" }]);
 	});
 
+	it("closes trackers whose children are all done, leaves trackers with open children", async () => {
+		const client = mockClient({
+			board: [
+				{ number: 40, title: "tracker done", state: "OPEN", status: "Backlog" },
+				{ number: 41, title: "tracker open", state: "OPEN", status: "Backlog" },
+			],
+			issues: {
+				40: { state: "open", body: "Blocked by #42, #43\n\n## Acceptance\n- [x] REQ-1\n", labels: ["tracker"] },
+				41: { state: "open", body: "Blocked by #44\n", labels: ["tracker"] },
+				42: { state: "closed", body: "" },
+				43: { state: "closed", body: "" },
+				44: { state: "open", body: "" },
+			},
+		});
+		const report = await syncBoard(client, baseConfig);
+		expect(report.trackersClosed).toEqual([40]);
+		expect(report.promoted).toEqual([]);
+		expect(client.closed).toEqual([40]);
+		expect(client.movedCards).toEqual([{ issue: 40, status: "done" }]);
+	});
+
 	it("moves merged In review items to Done", async () => {
 		const client = mockClient({
 			board: [
@@ -235,7 +270,7 @@ describe("syncBoard", () => {
 			ci: { abc123: [{ status: "in_progress", conclusion: null }] },
 		});
 		const report = await syncBoard(client, baseConfig);
-		expect(report).toEqual({ promoted: [], done: [], toReview: [], rework: [], blockedCount: 0, cleanup: null });
+		expect(report).toEqual({ promoted: [], done: [], toReview: [], rework: [], trackersClosed: [], blockedCount: 0, cleanup: null });
 		expect(client.movedCards).toEqual([]);
 		expect(client.undrafted).toEqual([]);
 	});
@@ -295,6 +330,7 @@ describe("formatSyncReport", () => {
 			done: [5],
 			toReview: [4],
 			rework: [6],
+			trackersClosed: [9],
 			blockedCount: 3,
 			cleanup: null,
 		});

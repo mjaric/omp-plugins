@@ -34,14 +34,17 @@ describe("requirementIds", () => {
 });
 
 describe("buildSplitContract", () => {
-	it("states the split rule, distributes requirements and retires the parent", () => {
+	it("states the atomicity rule, distributes requirements and keeps the parent as a tracker", () => {
 		const text = buildSplitContract(source, config);
-		expect(text).toContain("One child per independently reviewable unit");
+		expect(text).toContain("split until every child is atomic");
+		expect(text).toContain("split IT again");
 		expect(text).toContain("REQ-CICD-14, REQ-CICD-15, REQ-CICD-16");
 		expect(text).toContain("cargo test");
 		expect(text).toContain("slice-1");
 		expect(text).toContain("Slice 1 — CI/CD");
-		expect(text).toContain("close it");
+		expect(text).toContain("blocked by EVERY child");
+		expect(text).toContain("Do NOT close the parent");
+		expect(text).toContain("`tracker` label");
 		expect(text).toContain(source.body);
 	});
 

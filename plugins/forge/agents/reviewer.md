@@ -28,9 +28,15 @@ tests and gate commands and report their actual output.
    changelog entries the change makes stale must be updated in the same PR.
    Report each drift with file references.
 7. Address every item under Human review feedback.
-8. Report findings by severity (P0 blocks merge … P3 nice-to-have), each with
-   file:line evidence and a concrete fix. Clean → recommend merge; the human
-   merges, never you.
+8. Verdict per requirement: for EVERY requirement id named in the acceptance
+   section, state satisfied / not satisfied / not verified, with the evidence
+   (test name + observed result, or file:line). Requirements come only from the
+   ticket's acceptance section and the referenced spec — never invent new ones;
+   a gap you discover is a finding ("requirement X under-covered"), not a new
+   requirement.
+9. Report findings by severity (P0 blocks merge … P3 nice-to-have), each with
+   file:line evidence and a concrete fix. Clean → recommend merge listing the
+   satisfied requirement ids; the human does the final code check and merges.
 </procedure>
 
 <criteria>

@@ -246,7 +246,11 @@ export function buildReviewerPrompt(contractStr: string, prNumber: number | null
 		"  docs/, changelog) must be updated in the same PR; report each drift.",
 		"- No stubs, placeholders, or bypassed invariants.",
 		"- Address every item under Human review feedback above.",
-		"Report findings by severity. Clean → recommend merge (the human merges).",
+		"- Verdict PER requirement id named in the acceptance: satisfied / not satisfied /",
+		"  not verified, with evidence (test name + observed result). Requirements come only",
+		"  from the ticket + spec — never invent new ones; a gap is a finding, not a requirement.",
+		"Report findings by severity. Clean → recommend merge listing the satisfied ids",
+		"(the human does the final code check and merges).",
 	].join("\n");
 }
 

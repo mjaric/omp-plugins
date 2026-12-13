@@ -56,25 +56,59 @@ export function buildWorkerPrompt(
 		gate,
 		`- Open a draft PR with "Fixes #${issueNum}". Report PR URL + test names.`,
 		"- Docs stay in sync: update every doc the change makes stale (README, AGENTS.md,",
-		"  docs/, changelog) in the same PR; report which docs changed, or that none were affected.",
+		"  docs/, changelog) in the same PR; report which docs changed, or none were affected.",
+		"- NEVER assume and NEVER make an architectural decision. On ambiguity return",
+		"  `NEEDS-CLARIFICATION: <question> | checked: <sources>`; on an architectural",
+		"  decision `NEEDS-DECISION: <decision> | why | options`; on a non-atomic ticket",
+		"  `NEEDS-SPLIT: <proposed children>`. Then STOP — do no further work on the issue.",
+		"- Requirements come from the ticket's acceptance section and the spec only.",
+		"  Do not invent requirements.",
 	].join("\n");
 }
 
 /**
  * Wrap a worker prompt into an orchestrator instruction: the main agent
  * spawns the worker as a subagent and never implements in-session.
+ * `arch` routes the ticket through the architect first.
  */
-export function orchestratorDispatchPrompt(workerPrompt: string, agent = "task"): string {
+export function orchestratorDispatchPrompt(
+	workerPrompt: string,
+	agent = "task",
+	arch = false,
+): string {
+	const head = arch
+		? [
+			"You are the orchestrator for this dispatch — do NOT implement it yourself.",
+			"The labels ask for an architectural consult: spawn ONE `arch` subagent (slow role)",
+			"with the worker prompt below. It assesses options and drafts the decision record;",
+			"present its assessment to the user — the USER decides. Only after the decision is",
+			"recorded (issue comment, ADR if architectural) spawn the implementer.",
+			"",
+		]
+		: [
+			"You are the orchestrator for this dispatch — do NOT implement it yourself.",
+			`Spawn ONE implementer subagent via \`task\`: \`agent: "${agent}"\`, \`isolated: true\`,`,
+			"`task` = the worker prompt below verbatim.",
+			"",
+		];
 	return [
-		"You are the orchestrator for this dispatch — do NOT implement it yourself.",
-		`Spawn ONE implementer subagent via \`task\`: \`agent: "${agent}"\`, \`isolated: true\`,`,
-		"`task` = the worker prompt below verbatim.",
-		"",
+		...head,
 		"While it runs: supervise via the Agent Hub; on errors steer the worker",
 		"(`write agent://<id>`); record durable insights with `retain`/`learn` so later",
 		"sessions benefit. Keep the user informed — progress, findings, and blockers.",
 		"When it settles, report the draft PR + gate result. Review is a separate",
 		"subagent (`forge_review`); merge stays with the human.",
+		"",
+		"ESCALATION PROTOCOL — the worker stops with one of these:",
+		"- NEEDS-CLARIFICATION: answer from the spec/ADRs and cite the source (`write agent://<id>`",
+		"  to resume the parked worker); only escalate to the user when the sources do not answer.",
+		"- NEEDS-DECISION: do NOT decide yourself. Spawn ONE `arch` subagent (slow role) for an",
+		"  assessment with options and tradeoffs, present it to the user — the user decides and",
+		"  may propose their own solution. Record the decision (issue comment; ADR via the",
+		"  architect's draft when architectural), then resume or re-dispatch under it.",
+		"- NEEDS-SPLIT: the ticket is not atomic — run `/forge split <issue>` instead of forcing it.",
+		"- A spec gap the decision exposes feeds back to refinement: update the spec/model and",
+		"  the tickets before continuing. Never let an escalation die silently.",
 		"",
 		"--- Worker prompt ---",
 		workerPrompt,

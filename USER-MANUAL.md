@@ -116,7 +116,7 @@ radi uz njih u istoj sesiji (npr. istraživački repo sa spec-om u markdown-u).
 | `/smem clear` | session-memory | Brisanje svih chunk-ova iz indeksa |
 | `/forge` | forge | Interaktivna tabla: sekcije po tome ko je sledeći na potezu; `enter` nudi korake, `r` osvežava, `esc` zatvara |
 | `/forge run` | forge | Jedan krug: sync + plan, pa predaja kruga orkestratoru |
-| `/forge split <N> [napomena]` | forge | Jedan prevelik issue → manji, zasebno pregledivi issue-i; zatvara roditelja |
+| `/forge split <N> [napomena]` | forge | Jedan prevelik issue → atomična deca; roditelj ostaje `tracker` blokiran decom i zatvara se sam kad deca završe |
 | `/forge update` | forge | Dodaje skill-ove/agente koji nedostaju; postojeće fajlove ne dira |
 | `/forge setup` | forge | Interaktivno otkriva board-ove koje poseduje owner repo-a (org ili lični nalog), linked board-ovi prvi; piše `.forge.toml`, instalira sdlc + retrospect skill-ove; ownership se proverava i pri svakom runtime pristupu board-u |
 | `/forge guide` | forge | Kratak korisnički vodič: redosled petlje, pravila board-a, čitanje plana, troubleshooting |
@@ -242,17 +242,20 @@ ako nešto ne može da se inicijalizuje, sesija nastavlja normalno da radi.
    Done).
 2. U repo-u sa spec-om: `/forge setup` — otkriva board-ove koje poseduje owner repo-a
    (org ili lični nalog), linked board-ovi na vrhu liste, piše `.forge.toml`,
-   instalira `sdlc` i `forge-retrospect` skill-ove u `.omp/skills/` i `backend`
-   agente u `.omp/agents/`; ownership se ponovo proverava pri svakom pristupu
-   board-u. Za kasnije dopune: `/forge update`.
+   instalira `sdlc` i `forge-retrospect` skill-ove u `.omp/skills/` i agente
+   (`dev-rs`, `dev-ts`, `dev-react`, `arch`) u `.omp/agents/`; ownership se
+   ponovo proverava pri svakom pristupu board-u. Za kasnije dopune:
+   `/forge update`.
 3. `/forge decompose 1` — LLM pretvara prvi slice spec-a u Backlog issue-e sa
    napisanim acceptance kriterijumima.
 4. `/forge sync` — issue-i bez otvorenih blockera i sa napisanom Acceptance
    sekcijom prelaze u Ready.
 5. Pokrenite rundu: `/forge run` (ili recite agentu *„pokreni petlju"*) — `sdlc`
    skill odradi jedan krug: `forge_sync` → `forge_plan` → dispatch do 4 TDD
-   worker-a (izolovani worktree-ovi) → review PR-ova (sa human review komentarima)
-   → izveštaj. Za kontinuirani rad: `/loop Run one round of the sdlc loop.` —
+   implementera (`dev-*`, izolovani worktree-ovi) → review PR-ova (verdict po
+   REQ id-u) → izveštaj. Implementer ne pogađa: na nedoumicu staje sa
+   NEEDS-CLARIFICATION/NEEDS-DECISION/NEEDS-SPLIT — orkestrator odgovara iz
+   spec-a/ADR-ova, ili zove `arch` pa vas za konačnu odluku. Za kontinuirani rad: `/loop Run one round of the sdlc loop.` —
    svaki yield ponovo pokreće krug. **Vi merge-ujete svaki PR** — to je jedina
    ručna granica. Posle merge-a sync briše worktree/granu automatski.
 6. Stanje u svakom trenutku: `/forge` (tabla), `/forge plan` ili `/forge board`;

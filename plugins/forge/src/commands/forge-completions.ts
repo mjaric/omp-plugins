@@ -41,7 +41,7 @@ const SUBCOMMANDS: SubcommandSpec[] = [
 	{ name: "plan", description: "Query-only round plan: dispatchable / blocked / reviewable / milestones", hint: "" },
 	{ name: "run", description: "One round: sync + plan, then the orchestrator contract", hint: "" },
 	{ name: "decompose", description: "Turn a spec slice into GitHub issues", hint: "<slice>" },
-	{ name: "split", description: "Split one oversized issue into reviewable children", hint: "<issue>" },
+	{ name: "split", description: "Split one oversized issue into atomic children", hint: "<issue>" },
 	{ name: "dispatch", description: "Move an unblocked issue to In progress; main agent spawns the worker", hint: "<issue>" },
 	{ name: "review", description: "Emit a reviewer contract (slow role); main agent spawns the reviewer", hint: "<pr-or-issue>" },
 	{ name: "decide", description: "Close an issue with a decision comment", hint: "<issue> <decision text>" },

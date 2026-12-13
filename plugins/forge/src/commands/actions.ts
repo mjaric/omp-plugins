@@ -19,7 +19,7 @@ import {
 } from "../github/pr";
 import { dispatchIssue, orchestratorDispatchPrompt } from "../loop/dispatch";
 import { askFromContext } from "../security/ask";
-import { implementerAgent } from "../loop/install-agents";
+import { implementerAgent, needsArchConsult } from "../loop/install-agents";
 
 export interface ForgeActionResult {
   ok: boolean;
@@ -46,8 +46,9 @@ export async function dispatchAndEmit(
 
   const detail = await getIssueDetail(client, config.repo, issueNumber);
   const agent = implementerAgent(ctx.cwd, detail.labels);
+  const text = orchestratorDispatchPrompt(result.prompt, agent, needsArchConsult(detail.labels));
   pi.sendMessage(
-    { content: [{ type: "text", text: orchestratorDispatchPrompt(result.prompt, agent) }] },
+    { content: [{ type: "text", text }] },
     { triggerTurn: true, deliverAs: "nextTurn" },
   );
   return {

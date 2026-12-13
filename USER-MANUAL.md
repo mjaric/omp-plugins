@@ -117,7 +117,7 @@ radi uz njih u istoj sesiji (npr. istraživački repo sa spec-om u markdown-u).
 | `/forge` | forge | Interaktivna tabla: sekcije po tome ko je sledeći na potezu; `enter` nudi korake, `r` osvežava, `esc` zatvara |
 | `/forge run` | forge | Jedan krug: sync + plan, pa predaja kruga orkestratoru |
 | `/forge split <N> [napomena]` | forge | Jedan prevelik issue → atomična deca; roditelj ostaje `tracker` blokiran decom i zatvara se sam kad deca završe |
-| `/forge update` | forge | Dodaje skill-ove/agente koji nedostaju; postojeće fajlove ne dira |
+| `/forge update` | forge | Dodaje skill-ove/agente koji nedostaju; za fajlove koji se razlikuju od šablona, pita po fajlu da osveži |
 | `/forge setup` | forge | Interaktivno otkriva board-ove koje poseduje owner repo-a (org ili lični nalog), linked board-ovi prvi; piše `.forge.toml`, instalira sdlc + retrospect skill-ove; ownership se proverava i pri svakom runtime pristupu board-u |
 | `/forge guide` | forge | Kratak korisnički vodič: redosled petlje, pravila board-a, čitanje plana, troubleshooting |
 | `/forge board [filter]` | forge | Tabela board-a grupisana po Status-u (filteri: `backlog`, `ready`, `in_progress`, `in_review`, `done`, `slice-N`) |

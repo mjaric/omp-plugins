@@ -19,7 +19,8 @@ THE LOOP (in order)
   split N      one oversized issue -> atomic children (one service / one
                activity sequence each); parent stays open as a blocked tracker
                and closes automatically when all children are Done
-  update       add missing skills/agents to this repo; existing files kept
+  update       add missing skills/agents; for files you edited vs the templates,
+               asks per file whether to refresh (rules/ and references/ untouched)
   run          one round: sync + plan, then hand the round to the orchestrator
   sync         sync the board (promote unblocked; green-CI In progress -> In review;
                merged PRs -> Done)

@@ -38,6 +38,7 @@ import type { WorkerInfo } from "./kanban-model";
 import { syncBoard, formatSyncReport } from "../loop/round";
 import { installSkillTemplates, formatSkillInstallReport } from "../loop/install-skills";
 import { installAgentTemplates, formatAgentInstallReport, implementerAgent } from "../loop/install-agents";
+import { applyDrift, findDrift, formatDriftList } from "../loop/template-refresh";
 import { cmdGuide } from "./guide";
 import { buildSetupConfig, describeSetup, detectGate, mapColumns } from "../config/setup-config";
 import { writeFileSync } from "node:fs";
@@ -79,7 +80,7 @@ export const USAGE = [
 	"",
 	"Setup & health   setup · doctor [fix] · guide",
 	"One round        run  (sync + plan, then hand the round to the orchestrator)",
-	"Refresh assets   update  (add missing skills/agents; never overwrites yours)",
+	"Refresh assets   update  (add missing assets; drifted files refresh on your say-so)",
 	"Inspect          plan · board [filter] · overview",
 	"Act              sync · decide <N> <text>",
 	"Author           decompose <slice> · split <issue> [hint]",
@@ -244,7 +245,7 @@ async function cmdRun(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<v
 	}
 }
 
-// --- /forge update (add missing project assets; never overwrite) ---
+// --- /forge update (install missing assets; offer refresh for drifted ones) ---
 
 async function cmdUpdate(ctx: ExtensionCommandContext): Promise<void> {
 	const config = requireConfig(ctx);
@@ -253,13 +254,30 @@ async function cmdUpdate(ctx: ExtensionCommandContext): Promise<void> {
 	const templatesRoot = join(import.meta.dirname, "..", "..", "templates");
 	const skills = installSkillTemplates(templatesRoot, ctx.cwd);
 	const agents = installAgentTemplates(templatesRoot, ctx.cwd);
+	const drift = findDrift(templatesRoot, ctx.cwd);
 	if (!ctx.hasUI) return;
 	ctx.ui.notify(formatSkillInstallReport(skills), "info");
 	ctx.ui.notify(formatAgentInstallReport(agents), "info");
-	ctx.ui.notify(
-		"forge update: existing files were kept. Compare them with plugins/forge/templates/ and copy over what you want.",
-		"info",
-	);
+	if (drift.length === 0) {
+		ctx.ui.notify("forge update: installed files match the templates.", "info");
+		return;
+	}
+	ctx.ui.notify(formatDriftList(drift), "info");
+	const refreshed: string[] = [];
+	for (const file of drift) {
+		const question = `${file.asset} — take the plugin template?`;
+		const detail =
+			"Your project copy is edited and wins by default. Overwrite it with the new template?";
+		if (await ctx.ui.confirm(question, detail)) {
+			applyDrift(file);
+			refreshed.push(file.asset);
+		}
+	}
+	if (refreshed.length > 0) {
+		ctx.ui.notify(`forge update: refreshed from templates: ${refreshed.join(", ")}.`, "info");
+	} else {
+		ctx.ui.notify("forge update: kept all project copies.", "info");
+	}
 }
 
 // --- /forge plan (query-only; feeds the sdlc skill) ---

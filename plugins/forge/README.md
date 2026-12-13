@@ -95,7 +95,7 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge decompose <slice>` | LLM | Spec slice → GitHub issues |
 | `/forge split <N> [hint]` | LLM | One oversized issue → atomic children (one service / one activity sequence each); the parent stays open as a `tracker` blocked by every child and closes itself when they are Done |
 | `/forge setup` | — | Interactive: discover boards owned by the repo's owner, detect fields, write `.forge.toml`, install skills and agents; ownership enforced at runtime |
-| `/forge update` | — | Add missing skills/agents into `.omp/`; existing files are never overwritten |
+| `/forge update` | — | Add missing skills/agents into `.omp/`; for installed files that differ from the templates, asks per file whether to refresh |
 | `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards |
 | `/forge guide` | — | Short user manual: loop order, board rules, troubleshooting |
 | `/forge thinking-report` | — | Thinking-level telemetry analysis (requires `self_improvement`) |
@@ -200,8 +200,10 @@ Setup decides three things and tells you about each:
   `ready_label` (and `human_label` when present), selecting just-in-time refinement.
   Otherwise the spec-upfront acceptance gate stands.
 
-Already set up? `/forge update` adds anything newer (skills, agents) without
-touching files you edited.
+Already set up? `/forge update` adds anything newer (skills, agents) and shows
+what your edits mean: any installed file that differs from its template is
+listed, and each one is refreshed only when you confirm. Declining keeps your
+copy; `rules/` and `references/` are never touched.
 
 Re-running setup overwrites `.forge.toml`. If you hand-tuned it, keep a copy first.
 

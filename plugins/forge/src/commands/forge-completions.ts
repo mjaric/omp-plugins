@@ -30,7 +30,7 @@ interface SubcommandSpec {
 
 const SUBCOMMANDS: SubcommandSpec[] = [
 	{ name: "setup", description: "Interactive setup — writes .forge.toml", hint: "" },
-	{ name: "update", description: "Add missing skills/agents; existing files are kept", hint: "" },
+	{ name: "update", description: "Add missing skills/agents; refresh drifted ones after asking", hint: "" },
 	{ name: "board", description: "Show the board table", hint: "[filter]", extras: [
 		{ value: "backlog", description: "Only Backlog items" },
 		{ value: "ready", description: "Only Ready items" },

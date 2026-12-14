@@ -16,8 +16,12 @@
  * - non-prompt action (this slice)   -> rejected / UNIMPLEMENTED
  * - send throws / outcome unknown    -> uncertain / ADMISSION_UNKNOWN (never retried)
  *
+ * `abort` (B18.2) is admitted only while the session is busy: aborting an idle
+ * session is a no-op the runtime cannot acknowledge, so it is refused rather than
+ * reported as a successful abort.
+ *
  * No network, no timers, no process control live here: `CommandHost` is the only
- * seam and the connection bridge owns the outbound queue. B18.2 adds `abort`.
+ * seam and the connection bridge owns the outbound queue.
  */
 
 import { IPC_VERSION, type ReceiptStatus } from "./protocol.ts";
@@ -27,6 +31,8 @@ export interface CommandHost {
   isIdle: () => boolean;
   currentGeneration: () => number;
   sendUserMessage: (text: string) => Promise<void>;
+  /** Abort the active turn; throws when the runtime cannot acknowledge it. */
+  abortTurn: () => void;
   emitReceipt: (frame: Record<string, unknown>) => void;
 }
 
@@ -75,8 +81,24 @@ export class CommandAdapter {
     let status: ReceiptStatus;
     let code: string | null = null;
 
-    if (action !== "prompt") {
-      // Only `prompt` is admitted in this slice; `abort` (and anything else) is not.
+    if (action === "abort") {
+      // Abort acts on an active turn: refuse when the session is already idle, and refuse
+      // a stale generation exactly like a prompt.
+      if (generation !== this.host.currentGeneration() || this.host.isIdle()) {
+        status = "rejected";
+        code = "FAILED_PRECONDITION";
+      } else {
+        try {
+          this.host.abortTurn();
+          status = "accepted";
+        } catch {
+          // The runtime cannot acknowledge the abort: report uncertain, never retry.
+          status = "uncertain";
+          code = "ADMISSION_UNKNOWN";
+        }
+      }
+    } else if (action !== "prompt") {
+      // Any other action is not part of local IPC v1.
       status = "rejected";
       code = "UNIMPLEMENTED";
     } else if (generation !== this.host.currentGeneration()) {

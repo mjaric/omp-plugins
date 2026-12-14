@@ -47,6 +47,10 @@ class FakeHost implements CommandHost {
     }
   }
 
+  abortTurn(): void {
+    throw new Error("abort is exercised by the dedicated abort suite");
+  }
+
   emitReceipt(frame: Record<string, unknown>): void {
     this.receipts.push({
       request_id: frame["request_id"] as string,
@@ -198,15 +202,105 @@ describe("CommandAdapter prompt admission (B18.1)", () => {
     expect(host.sends[33]).toBe("prompt 1 again");
   });
 
-  test("action abort -> rejected UNIMPLEMENTED in this slice, zero sends", async () => {
-    const host = new FakeHost({ idle: true, generation: 1 });
+  test("abort on an idle session is refused before the runtime is touched", async () => {
+    const host = new FakeHost({ idle: true });
     const adapter = new CommandAdapter(host);
-
-    await adapter.handle(promptFrame({ generation: 1, action: "abort" }));
-
-    expect(host.sends).toHaveLength(0);
+    await adapter.handle(
+      promptFrame({ generation: 1, action: "abort" }),
+    );
     expect(host.receipts).toHaveLength(1);
-    expect(host.receipts[0]!.status).toBe("rejected");
-    expect(host.receipts[0]!.code).toBe("UNIMPLEMENTED");
+    expect(host.receipts[0]!.code).toBe("FAILED_PRECONDITION");
+    expect(host.sends).toHaveLength(0);
+  });
+});
+describe("CommandAdapter abort (B18.2)", () => {
+  function host(overrides: Partial<CommandHost> = {}): {
+    host: CommandHost;
+    receipts: Array<Record<string, unknown>>;
+    calls: { sends: string[]; aborts: number };
+  } {
+    const receipts: Array<Record<string, unknown>> = [];
+    const calls = { sends: [] as string[], aborts: 0 };
+    const base: CommandHost = {
+      isIdle: () => false,
+      currentGeneration: () => 1,
+      sendUserMessage: async (text: string) => {
+        calls.sends.push(text);
+      },
+      abortTurn: () => {
+        calls.aborts += 1;
+      },
+      emitReceipt: (frame: Record<string, unknown>) => {
+        receipts.push(frame);
+      },
+    };
+    return { host: { ...base, ...overrides }, receipts, calls };
+  }
+
+  const command = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    v: 1,
+    type: "command",
+    request_id: "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    session_id: "3f2b8c1a-9d4e-4f6b-a1c2-d3e4f5a6b7c8",
+    generation: 1,
+    action: "abort",
+    ...overrides,
+  });
+
+  test("a busy session with a current generation is aborted", async () => {
+    const fx = host();
+    const adapter = new CommandAdapter(fx.host);
+    await adapter.handle(command());
+    expect(fx.calls.aborts).toBe(1);
+    expect(fx.receipts).toHaveLength(1);
+    expect(fx.receipts[0]?.["status"]).toBe("accepted");
+    expect(fx.receipts[0]?.["code"]).toBeNull();
+  });
+
+  test("an idle session is refused without calling the runtime", async () => {
+    const fx = host({ isIdle: () => true });
+    const adapter = new CommandAdapter(fx.host);
+    await adapter.handle(command());
+    expect(fx.calls.aborts).toBe(0);
+    expect(fx.receipts[0]?.["status"]).toBe("rejected");
+    expect(fx.receipts[0]?.["code"]).toBe("FAILED_PRECONDITION");
+  });
+
+  test("a stale generation is refused", async () => {
+    const fx = host();
+    const adapter = new CommandAdapter(fx.host);
+    await adapter.handle(command({ generation: 0 }));
+    expect(fx.calls.aborts).toBe(0);
+    expect(fx.receipts[0]?.["code"]).toBe("FAILED_PRECONDITION");
+  });
+
+  test("an unacknowledged abort is uncertain and never retried", async () => {
+    const fx = host({
+      abortTurn: () => {
+        throw new Error("no active turn");
+      },
+    });
+    const adapter = new CommandAdapter(fx.host);
+    await adapter.handle(command());
+    expect(fx.receipts[0]?.["status"]).toBe("uncertain");
+    expect(fx.receipts[0]?.["code"]).toBe("ADMISSION_UNKNOWN");
+  });
+
+  test("a duplicate abort re-emits the cached receipt with one abort call", async () => {
+    const fx = host();
+    const adapter = new CommandAdapter(fx.host);
+    await adapter.handle(command());
+    await adapter.handle(command());
+    expect(fx.calls.aborts).toBe(1);
+    expect(fx.receipts).toHaveLength(2);
+    expect(fx.receipts[1]?.["status"]).toBe("accepted");
+  });
+
+  test("an unknown action is still unimplemented", async () => {
+    const fx = host();
+    const adapter = new CommandAdapter(fx.host);
+    await adapter.handle(command({ action: "restart" }));
+    expect(fx.receipts[0]?.["code"]).toBe("UNIMPLEMENTED");
+    expect(fx.calls.aborts).toBe(0);
   });
 });

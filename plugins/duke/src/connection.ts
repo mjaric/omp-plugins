@@ -476,6 +476,16 @@ export class DukeBridge {
     }
   }
 
+  /**
+   * Enqueue one plugin frame (event/receipt/snapshot) through the bounded queue.
+   *
+   * Never blocks a caller: a full queue disconnects and re-registers with a snapshot, and
+   * the call returns `false` so the producing hook can drop its work instead of growing.
+   */
+  send(frame: Record<string, unknown>): boolean {
+    return this.enqueue(frame as unknown as PluginFrame);
+  }
+
   // --- bounded queue + async drain ------------------------------------------
 
   private enqueue(frame: PluginFrame): boolean {

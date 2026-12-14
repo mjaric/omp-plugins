@@ -175,6 +175,16 @@ export class DukeRegistration {
     this.bridge.start();
   }
 
+  /**
+   * Enqueue one frame for the daemon through the bridge's bounded queue.
+   *
+   * Returns `false` when there is no bridge or the queue overflowed (the bridge then
+   * reconnects and re-registers with a snapshot). Never blocks the caller.
+   */
+  send(frame: Record<string, unknown>): boolean {
+    return this.bridge?.send(frame) ?? false;
+  }
+
   /** Increase the generation (branch/switch/reset) and re-register with a snapshot. */
   bumpGeneration(): number {
     if (this.bridge) {

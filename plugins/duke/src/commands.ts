@@ -88,14 +88,17 @@ export class CommandAdapter {
       status = "rejected";
       code = "FAILED_PRECONDITION";
     } else {
-      const text = typeof textField === "string" ? textField.trim() : "";
-      if (text === "" || text.startsWith("/")) {
+      // Validate on the trimmed form but send the user's original text: trimming the
+      // payload would silently alter the prompt content.
+      const raw = typeof textField === "string" ? textField : "";
+      const trimmed = raw.trim();
+      if (trimmed === "" || trimmed.startsWith("/")) {
         // Empty/whitespace prompt or slash-command expansion: invalid argument.
         status = "rejected";
         code = "INVALID_ARGUMENT";
       } else {
         try {
-          await this.host.sendUserMessage(text);
+          await this.host.sendUserMessage(raw);
           status = "accepted";
         } catch {
           // Send outcome is unknown after a throw: report uncertain; never retry.

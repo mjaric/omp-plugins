@@ -51,7 +51,7 @@ const REDACTED = "[redacted]";
  * FORGE_NOT_ON_BOARD is matched only on the emitted phrase "not found on
  * board" (the only board-miss emitter).
  */
-const REFUSAL_PREDICATES: ReadonlyArray<{ code: ForgeRefusalCode; keywords: readonly string[] }> = [
+export const REFUSAL_PREDICATES: ReadonlyArray<{ code: ForgeRefusalCode; keywords: readonly string[] }> = [
   // dispatch.ts:129-133 — open blockers.
   { code: "FORGE_BLOCKED", keywords: ["blocked by open issues"] },
   // dispatch.ts:135-142 — content/delegation gate.

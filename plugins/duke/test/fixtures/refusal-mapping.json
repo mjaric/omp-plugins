@@ -1,0 +1,73 @@
+{
+  "fixture": "refusal-mapping",
+  "produced_by": "decision recorded in docs/adr/0004-forge-integration-seam.md; enforced by B20 (duke-core forge adapter) and B22 (GetOperation error_code)",
+  "type": "Forge refusal condition -> duke gRPC status + stable Operation.error_code (SYSTEM-SPEC docs/spec/SYSTEM-SPEC.md:46)",
+  "keyword_source": "plugins/duke/src/forge-bridge.ts REFUSAL_PREDICATES",
+  "mapping": [
+    {
+      "forge_condition": "issue blocked by open issues",
+      "forge_source": "plugins/forge/src/loop/dispatch.ts:129-133",
+      "grpc_status": "FAILED_PRECONDITION",
+      "error_code": "FORGE_BLOCKED",
+      "keywords": ["blocked by open issues"]
+    },
+    {
+      "forge_condition": "issue content failed the delegation gate (not delegated)",
+      "forge_source": "plugins/forge/src/loop/dispatch.ts:135-142",
+      "grpc_status": "FAILED_PRECONDITION",
+      "error_code": "FORGE_NOT_DELEGATED",
+      "keywords": ["was not delegated"]
+    },
+    {
+      "forge_condition": "issue not found on the configured board",
+      "forge_source": "plugins/forge/src/github/board.ts:334 (throw)",
+      "grpc_status": "NOT_FOUND",
+      "error_code": "FORGE_NOT_ON_BOARD",
+      "keywords": ["not found on board"],
+      "keyword_provenance": "github/board.ts:334 emits 'not found on board' only"
+    },
+    {
+      "forge_condition": "board unreachable with the resolved token",
+      "forge_source": "plugins/forge/src/github/projects.ts:66-70 (throw)",
+      "grpc_status": "UNAVAILABLE",
+      "error_code": "FORGE_BOARD_UNREACHABLE",
+      "keywords": ["not reachable"]
+    },
+    {
+      "forge_condition": "board owner does not match the configured repo owner",
+      "forge_source": "plugins/forge/src/github/projects.ts:71-77 (throw)",
+      "grpc_status": "PERMISSION_DENIED",
+      "error_code": "FORGE_OWNERSHIP_MISMATCH",
+      "keywords": ["ownership mismatch"]
+    },
+    {
+      "forge_condition": "GitHub auth unavailable",
+      "forge_source": "plugins/forge/src/loop/resolve.ts:62-76 resolveForge",
+      "grpc_status": "UNAUTHENTICATED",
+      "error_code": "FORGE_NO_GITHUB_AUTH",
+      "keywords": ["auth not found"]
+    },
+    {
+      "forge_condition": "no project config (.forge.toml missing / origin mismatch)",
+      "forge_source": "plugins/forge/src/loop/resolve.ts:28-58 resolveProjectConfig",
+      "grpc_status": "FAILED_PRECONDITION",
+      "error_code": "FORGE_NO_PROJECT_CONFIG",
+      "keywords": [".forge.toml", "git remote origin"]
+    },
+    {
+      "forge_condition": "issue already In progress on the board (bridge-added active-issue check; Forge itself has no duplicate-dispatch guard)",
+      "forge_source": "bridge policy, ADR-0004 (dispatch.ts:123-146 performs no status check)",
+      "grpc_status": "FAILED_PRECONDITION",
+      "error_code": "FORGE_ALREADY_IN_PROGRESS",
+      "keywords": ["already in progress"]
+    },
+    {
+      "forge_condition": "request originates from a host that is not the configured dispatch host for the project",
+      "forge_source": "bridge policy, ADR-0004 (B20: one dispatch host per project; cross-host atomic claim not verified)",
+      "grpc_status": "PERMISSION_DENIED",
+      "error_code": "FORGE_WRONG_DISPATCH_HOST",
+      "keywords": ["dispatch host"]
+    }
+  ],
+  "rule": "Operation success means handoff only, never PR completion or issue completion (SYSTEM-SPEC docs/spec/SYSTEM-SPEC.md:42, :35). Error codes are application-level strings in Operation.error_code; the proto enum is unchanged (no ADR-triggering wire change needed)."
+}

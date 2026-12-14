@@ -50,6 +50,13 @@
       "source": "./env-guard",
       "category": "development",
       "version": "0.1.0"
+    },
+    {
+      "name": "duke",
+      "description": "Companion plugin that registers local TUI sessions with the duke daemon over the local IPC v1 socket",
+      "source": "./duke",
+      "category": "development",
+      "version": "0.0.1"
     }
   ]
 }

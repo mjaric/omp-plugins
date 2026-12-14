@@ -1,0 +1,16 @@
+{
+  "name": "duke",
+  "version": "0.0.1",
+  "description": "Companion plugin that registers local TUI sessions with the duke daemon over the local IPC v1 socket",
+  "type": "module",
+  "omp": {
+    "extensions": ["src/index.ts"]
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@oh-my-pi/pi-coding-agent": "19.1.1"
+  }
+}

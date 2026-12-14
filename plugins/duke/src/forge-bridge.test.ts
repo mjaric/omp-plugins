@@ -83,7 +83,7 @@ describe("classifyRefusal", () => {
   });
 
   test("ordered table: open blockers outrank every later predicate", () => {
-    const mixed = "issue #42 blocked by open issues: #7, #9. (issue #42 is also not on the board)";
+    const mixed = "issue #42 blocked by open issues: #7, #9. (issue #42 is also not found on board)";
     expect(classifyRefusal(mixed).code).toBe("FORGE_BLOCKED");
   });
 

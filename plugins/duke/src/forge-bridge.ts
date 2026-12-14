@@ -46,9 +46,10 @@ const REDACTED = "[redacted]";
 /**
  * Ordered refusal predicates, one entry per row of the mapping in
  * docs/adr/0004-forge-integration-seam.md / tests/fixtures/forge/
- * refusal-mapping.json. Keywords are the phrases the Forge plugin actually
- * emits at the cited source lines; the two bridge-added policies (already in
- * progress, wrong dispatch host) use the policy phrasing from ADR-0004.
+ * refusal-mapping.json. Keywords are the phrases the pinned Forge plugin
+ * emits at the cited source lines, or the bridge policies from ADR-0004;
+ * FORGE_NOT_ON_BOARD is matched only on the emitted phrase "not found on
+ * board" (the only board-miss emitter).
  */
 const REFUSAL_PREDICATES: ReadonlyArray<{ code: ForgeRefusalCode; keywords: readonly string[] }> = [
   // dispatch.ts:129-133 — open blockers.
@@ -56,7 +57,7 @@ const REFUSAL_PREDICATES: ReadonlyArray<{ code: ForgeRefusalCode; keywords: read
   // dispatch.ts:135-142 — content/delegation gate.
   { code: "FORGE_NOT_DELEGATED", keywords: ["was not delegated"] },
   // board.ts:334 — issue not on the configured board.
-  { code: "FORGE_NOT_ON_BOARD", keywords: ["not on the board", "could not find", "not found on board"] },
+  { code: "FORGE_NOT_ON_BOARD", keywords: ["not found on board"] },
   // projects.ts:66-70 — board unreachable with the resolved token.
   { code: "FORGE_BOARD_UNREACHABLE", keywords: ["not reachable"] },
   // projects.ts:71-77 — board owner != configured repo owner. Tested before

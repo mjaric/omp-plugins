@@ -14,7 +14,7 @@ multiple plugins published through a single private marketplace catalog.
 | [forge](plugins/forge/) | 0.0.1 | Spec-driven SDLC loop — pre-spec design sessions over a docs ledger, plus interactive board, run/split/decompose, dispatch, review, sync over a GitHub Projects v2 board |
 | [env-guard](plugins/env-guard/) | 0.1.0 | Secret egress guard — env, `.env`, `~/.ssh` and shell rc values are fingerprinted and scrubbed from every provider request |
 
-User manual for `file-graph`, `session-memory`, and `forge` (Serbian):
+User manual for `file-graph`, `session-memory`, and `forge`:
 [USER-MANUAL.md](USER-MANUAL.md).
 
 ## Quick start

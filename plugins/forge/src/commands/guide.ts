@@ -15,8 +15,8 @@ THE LOOP (in order)
   setup        once per repo: discover the Projects v2 board, detect the stack's
                gate, write .forge.toml, install skills/agents and the docs
                scaffold (docs/AGENTS.md, vision.md, glossary.md, adr/README.md,
-               99-implementation-guide.md, .github/ISSUE_TEMPLATE/
-               implementation-task.md) + design ledger.
+               requirements/README.md, 99-implementation-guide.md,
+               .github/ISSUE_TEMPLATE/implementation-task.md) + design ledger.
                Offers to add missing Status columns (confirmed); declining
                prints manual steps. Read its warnings: they name guessed columns.
   labels       setup/update offer (confirmed) to create canonical labels:

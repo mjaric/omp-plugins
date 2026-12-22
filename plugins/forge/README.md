@@ -165,6 +165,7 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
   overwrite) `docs/vision.md` (with `status: draft`), `docs/glossary.md`
   (with `status: draft`), `docs/AGENTS.md` (rules + reverse index),
   `docs/adr/README.md` (frontmatter ADR template),
+  `docs/requirements/README.md` (requirement format + status lifecycle),
   `docs/99-implementation-guide.md` (delivery slice table + acceptance/gate
   templates) and `.github/ISSUE_TEMPLATE/implementation-task.md` (issue format
   read by `/forge decompose`), and ensure the ledger.
@@ -254,8 +255,8 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge design check` | TS | Deterministic docs check: status headers, goals + REQ→goal traces, REQ ids, glossary table, implementation-guide slices, ADR index, relative links, reverse index, ledger blockers |
 | `/forge design done <T-NNN>` | TS | Session docs-only + docs check gates, then mark the topic `done` |
 | `/forge design handoff <T-NNN>` | TS | Session docs-only + docs check gates, write `docs/design/HANDOFF.md` for the next session |
-| `/forge setup` | — | Interactive: discover boards owned by the repo's owner, detect fields, write `.forge.toml`, install skills and agents, scaffold `docs/` (vision, glossary, ADR index, AGENTS rules, implementation guide) + `.github/ISSUE_TEMPLATE/implementation-task.md`, and the design ledger; offers to create missing canonical labels (confirmed) and prints milestone guidance; ownership enforced at runtime |
-| `/forge update` | — | Add missing skills/agents/docs scaffold into `.omp/`, `docs/` and `.github/ISSUE_TEMPLATE/`, ensure the design ledger; for installed files that differ from the templates, asks per file whether to refresh; offers missing canonical labels (best-effort client) and prints milestone guidance |
+| `/forge setup` | — | Interactive: discover boards owned by the repo's owner, detect fields, write `.forge.toml`, install skills and agents, scaffold `docs/` (vision, glossary, ADR index, requirements README, AGENTS rules, implementation guide) + `.github/ISSUE_TEMPLATE/implementation-task.md`, and the design ledger; offers to create missing canonical labels (confirmed) and prints milestone guidance; ownership enforced at runtime |
+| `/forge update` | — | Add missing skills/agents/docs scaffold (including `docs/requirements/README.md`) into `.omp/`, `docs/` and `.github/ISSUE_TEMPLATE/`, ensure the design ledger; for installed files that differ from the templates, asks per file whether to refresh; offers missing canonical labels (best-effort client) and prints milestone guidance |
 | `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards |
 | `/forge guide` | — | Short user manual: loop order, board rules, troubleshooting |
 | `/forge thinking-report` | — | Thinking-level telemetry analysis (requires `self_improvement`) |
@@ -368,8 +369,9 @@ omp plugin link ./plugins/forge
 /forge setup
 # → discovers the board, detects the stack gate, writes .forge.toml,
 #   installs sdlc + design + retrospect skills and the agent templates,
-#   scaffolds docs/ (vision, glossary, ADR index, AGENTS rules, implementation guide)
-#   + .github/ISSUE_TEMPLATE/implementation-task.md + the design ledger,
+#   scaffolds docs/ (vision, glossary, ADR index, requirements README, AGENTS rules,
+#   implementation guide) + .github/ISSUE_TEMPLATE/implementation-task.md + the
+#   design ledger,
 #   offers to create missing canonical labels, prints milestone guidance,
 #   and reports what it had to guess
 ```
@@ -544,6 +546,7 @@ templates/
 ├── design-skill/               # pre-spec design-session protocol (docs only)
 ├── docs-scaffold/              # repo-root relative: docs/AGENTS.md, vision.md, glossary.md,
 │                               #   99-implementation-guide.md, adr/README.md,
+│                               #   requirements/README.md,
 │                               #   .github/ISSUE_TEMPLATE/implementation-task.md
 ├── retrospect-skill/           # self-improvement skill
 └── agents/                     # dev-rs, dev-ts, dev-react, arch → .omp/agents/

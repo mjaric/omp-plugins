@@ -11,7 +11,7 @@ Read before editing anything in `docs/`.
 | `docs/adr/NNNN-*.md` | decisions; index in `docs/adr/README.md` |
 | `docs/design/topics.md` | design-topic ledger (`T-NNN`) — mandatory register |
 | `docs/design/T-NNN-*.md` | working note for one topic |
-| `docs/requirements/` | accepted `REQ-*` requirements |
+| `docs/requirements/` | domain requirement files (`docs/requirements/<domain>.md`, `REQ-*`); `docs/requirements/README.md` explains the format and status lifecycle |
 | `docs/architecture.md` | system design (how it is built) |
 | `docs/99-implementation-guide.md` | delivery slices: design topic → scope → gate; read by `/forge decompose` |
 | `.github/ISSUE_TEMPLATE/implementation-task.md` | issue format for decomposed slices (`impl` + `slice-<name>`, acceptance with named tests) |

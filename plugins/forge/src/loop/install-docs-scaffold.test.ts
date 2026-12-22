@@ -35,6 +35,7 @@ function scaffoldFiles(): Record<string, string> {
 		[join(sourceDir, "docs", "vision.md")]: "# vision",
 		[join(sourceDir, "docs", "99-implementation-guide.md")]: "# guide",
 		[join(sourceDir, "docs", "adr", "README.md")]: "# adr",
+		[join(sourceDir, "docs", "requirements", "README.md")]: "# requirements",
 		[join(sourceDir, ".github", "ISSUE_TEMPLATE", "implementation-task.md")]: "# issue",
 	};
 }
@@ -48,11 +49,13 @@ describe("installDocsScaffold", () => {
 			"docs/99-implementation-guide.md",
 			"docs/AGENTS.md",
 			"docs/adr/README.md",
+			"docs/requirements/README.md",
 			"docs/vision.md",
 		]);
 		expect(fs.files[join(cwd, "docs", "vision.md")]).toBe("# vision");
 		expect(fs.files[join(cwd, "docs", "99-implementation-guide.md")]).toBe("# guide");
 		expect(fs.files[join(cwd, "docs", "adr", "README.md")]).toBe("# adr");
+		expect(fs.files[join(cwd, "docs", "requirements", "README.md")]).toBe("# requirements");
 		expect(fs.files[join(cwd, ".github", "ISSUE_TEMPLATE", "implementation-task.md")]).toBe(
 			"# issue",
 		);
@@ -78,6 +81,7 @@ describe("installDocsScaffold", () => {
 			"docs/99-implementation-guide.md",
 			"docs/AGENTS.md",
 			"docs/adr/README.md",
+			"docs/requirements/README.md",
 		]);
 		expect(report.skipped.sort()).toEqual([
 			".github/ISSUE_TEMPLATE/implementation-task.md",

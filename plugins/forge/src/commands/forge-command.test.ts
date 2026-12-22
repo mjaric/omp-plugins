@@ -56,6 +56,16 @@ describe("FORGE_GUIDE", () => {
 		expect(FORGE_GUIDE).toContain("design meta");
 		expect(FORGE_GUIDE).toContain("risks.md");
 	});
+
+	it("presents the two loops and design process before board rules", () => {
+		expect(FORGE_GUIDE).toContain("TWO LOOPS");
+		expect(FORGE_GUIDE).toContain("DESIGN PROCESS");
+		expect(FORGE_GUIDE).toContain("Scope");
+		expect(FORGE_GUIDE).toContain("Handoff");
+		expect(FORGE_GUIDE.indexOf("DESIGN PROCESS")).toBeLessThan(
+			FORGE_GUIDE.indexOf("BOARD RULES"),
+		);
+	});
 });
 
 describe("renderBoard", () => {

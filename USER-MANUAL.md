@@ -129,7 +129,8 @@ memory with the other two and can run alongside them in the same session
 | `/forge plan` | forge | Query-only round plan: dispatchable / reviewable / sync pending / rework / in progress / promotable / blocked / not ready / decisions / milestones |
 | `/forge trace` | forge | REQ ↔ issue ↔ named-test traceability across the board (read-only, zero LLM) |
 | `/forge board [filter]` | forge | Board table grouped by Status (filters: `backlog`, `ready`, `in_progress`, `in_review`, `done`, `slice-N`) |
-| `/forge overview` | forge | One line per configured project (formerly `status`) |
+| `/forge overview` | forge | One line per configured project: role counts + active milestone progress (first milestone with open items; formerly `status`) |
+| `/forge changelog [--milestone N\|title]` | forge | Draft a Keep-a-Changelog-style entry from Done board items; number `N` matches `Slice N ...` milestones, a non-number is an exact milestone title |
 | `/forge decompose <slice>` | forge | Spec slice → GitHub issues via the `forge_create_issues` tool; gated by the decompose readiness gate |
 | `/forge split <N> [hint]` | forge | One oversized issue → atomic children; the parent stays open as a `tracker` blocked by every child and closes on its own when they finish |
 | `/forge dispatch <N>` | forge | Screen the issue, verify blockers, card → In progress, return the implementer contract (main agent spawns the subagent) |
@@ -138,7 +139,7 @@ memory with the other two and can run alongside them in the same session
 | `/forge setup` | forge | Interactive: discover boards owned by the repo owner, detect fields, write `.forge.toml`, install skills/agents, scaffold `docs/` + issue template + design ledger, offer label bootstrap, print milestone guidance |
 | `/forge update` | forge | Adds missing skills/agents/docs scaffold (including `docs/requirements/README.md`), ensures the design ledger; asks per file before refreshing drifted files; offers label bootstrap and prints milestone guidance |
 | `/forge doctor [fix]` | forge | Environment + board sync diagnostics; offers fixes for stale IDs and missing Status columns |
-| `/forge guide` | forge | Short user guide: loop order, board rules, how to read the plan, troubleshooting |
+| `/forge guide` | forge | Short user guide: two loops, design process and gates, delivery loop order, board rules, how to read the plan, troubleshooting |
 | `/forge design` / `list` | forge | Pre-spec design sessions: show the mandatory topic ledger `docs/design/topics.md` + suggested next topic |
 | `/forge design new <title>` | forge | Add a `captured` topic (`T-NNN`) — also where out-of-scope findings go; in UI prompts for title then optional priority/owner/target when omitted |
 | `/forge design req <T-NNN> <REQ-ID\|DOMAIN> <statement>` | forge | Record a requirement definition citing a defined vision goal; a `DOMAIN` auto-allocates the next `REQ-<DOMAIN>-NNN`, an explicit `REQ-...` id is used as given; creates/appends `docs/requirements/<domain>.md`, updates the reverse index and ledger link |
@@ -177,7 +178,7 @@ memory with the other two and can run alongside them in the same session
 | `forge_sync` | forge | — | Promote Backlog → Ready; green-CI In progress → In review (undraft PR); requested-changes In review → back to In progress (rework); merged → Done + cleanup merged-PR worktree/branch locally (squash-merge aware) |
 | `forge_dispatch` | forge | `issue` | Verify blockers, card → In progress, return the implementer contract (branch `impl/N-<title-slug>`) |
 | `forge_review` | forge | `number` | Acceptance contract for an issue/PR **+ human review feedback** (verdicts + comments) |
-| `forge_create_issues` | forge | `slice`, `milestone?`, `issues` | Validate a structured decompose plan (REQ/ADR references, acceptance with named tests, earlier-only `dependsOn`), ensure labels/milestone exist, render the issue body with `Blocked by #N` + gate lines, and create issues sequentially |
+| `forge_create_issues` | forge | `slice`, `milestone?`, `issues` | Validate a structured decompose plan (REQ/ADR references, acceptance with named tests, earlier-only `dependsOn`, optional `estimate` rendered as `Estimate:` in Notes), ensure labels/milestone exist, render the issue body with `Blocked by #N` + gate lines, and create issues sequentially |
 
 ---
 
@@ -557,6 +558,15 @@ spec slice ──/forge decompose──▶ issues (impl + slice-<slice>; milesto
                         CI ──▶ review ──▶ you merge ──▶ Done
 ```
 
+Design loop lifecycle: one `T-NNN` topic per session from `docs/design/topics.md`;
+statuses `captured` → `refining` → `needs-decision` → `refining` →
+`ready-for-spec` → `done` (`parked` = to be continued); session phases are
+Scope → Refine → Decide? → Verify → Handoff; `/forge design handoff` writes
+`docs/design/HANDOFF.md` and the next session resumes in a new topic (see §8.2).
+Numbers (`T-NNN`, `REQ-<DOMAIN>-NNN`, `ADR-NNNN`) are monotonic `max + 1`
+allocated by TypeScript; branch collisions are renumbered at PR merge and
+`/forge design check` flags duplicates.
+
 Mechanical operations (design ledger, docs check, docs-only gate, board,
 blockers, CI, sync, traceability) run in TypeScript with zero LLM tokens; the
 LLM is called only for design refinement and `arch` option assessment,
@@ -605,9 +615,14 @@ Every `/forge design` command ensures the ledger exists.
   `ADR` numbers.
 - **Mandatory ledger.** `docs/design/topics.md` has one row per topic: id
   (`T-NNN`), title, status (`captured`, `refining`, `needs-decision`,
-  `parked`, `ready-for-spec`, `done`), next step, blockers, links. Non-`done`
-  status edits go through `/forge design state <T-NNN> <status>`; `done` is
-  reserved for `/forge design done` (it runs the gates).
+  `parked`, `ready-for-spec`, `done`), next step, blockers, links, and appended
+  product fields `Priority`, `Owner`, `Target` (older six-column ledgers still
+  parse with empty fields). Product fields are edited with
+  `/forge design meta <T-NNN> <priority|owner|target> <value...>` (whitespace
+  normalized; `-`/`none`/empty clears; unknown topic/key errors) and shown
+  compactly in `list` (e.g. `[P1 · owner: maja · target: 2026-01-31]`).
+  Non-`done` status edits go through `/forge design state <T-NNN> <status>`;
+  `done` is reserved for `/forge design done` (it runs the gates).
 - **One focus per session.** `/forge design start T-NNN` emits the session
   contract naming one topic; anything out of scope is captured with
   `/forge design new "<title>"`, never discussed in the current session. A
@@ -685,9 +700,18 @@ Every `/forge design` command ensures the ledger exists.
   `docs/vision.md` and `docs/glossary.md` (both `status: draft`),
   `docs/AGENTS.md` (rules + reverse index), `docs/adr/README.md` (ADR template
   and index), `docs/requirements/README.md` (requirement format + status
-  lifecycle), `docs/99-implementation-guide.md` (delivery slice table +
-  acceptance/gate templates) and
-  `.github/ISSUE_TEMPLATE/implementation-task.md`, and ensure the ledger.
+  lifecycle), the product records `docs/risks.md` (risks/assumptions, ids R1/A1
+  never reused, reviewed each handoff), `docs/feedback.md` (feedback intake,
+  decisions linked), `docs/planning.md` (capacity assumptions + advisory
+  estimates) and `docs/CHANGELOG.md` (Keep a Changelog + SemVer style),
+  `docs/99-implementation-guide.md` (delivery slice table + acceptance/gate
+  templates) and `.github/ISSUE_TEMPLATE/implementation-task.md`, and ensure
+  the ledger. A fresh scaffold passes `/forge design check`.
+- **Multi-project design scope.** The design ledger and product artifacts are
+  per repository: each submodule keeps its own `docs/design/topics.md` and
+  `docs/{risks,feedback,planning,CHANGELOG}.md`, and `/forge design` commands
+  never aggregate across projects (cross-project topics/learning deferred to
+  v3). Delivery rollup is `/forge overview` across configured projects.
 
 ### 8.3 Delivery loop: decompose, issue creation, trace
 
@@ -703,7 +727,8 @@ Every `/forge design` command ensures the ledger exists.
   `forge_create_issues` agent tool, never ad-hoc `gh issue create` calls. The
   tool validates the structured plan (REQ ids defined in `docs/requirements/`,
   existing `docs/adr/*.md` references, a named test per acceptance entry,
-  `dependsOn` only earlier indexes), ensures the `impl` + `slice-<slice>`
+  `dependsOn` only earlier indexes, optional non-empty `estimate` rendered as
+  `Estimate: <estimate>` in `## Notes`), ensures the `impl` + `slice-<slice>`
   labels and the `Slice N — <title>` milestone exist (errors with
   `/forge update` / `gh` guidance otherwise), renders the implementation-task
   body with `Blocked by #N` and `.forge.toml` gate lines, and creates issues
@@ -731,6 +756,17 @@ Every `/forge design` command ensures the ledger exists.
   requirement docs exist, issue references are still listed and docs-based
   checks are skipped (`skipped`). It fails with the failing issue number when
   an issue body cannot be fetched.
+- **Changelog draft (`/forge changelog [--milestone N|title]`).** Read-only,
+  zero LLM: builds a Keep-a-Changelog-style markdown draft (`## [Unreleased]`
+  → `### Done`) from board items with role `done`, sorted by issue number,
+  bullets `- #N <title>` (plus `(milestone)` when present). A numeric filter
+  `N` matches milestones starting with `Slice N` (digit boundary, so `1` does
+  not match `Slice 10`); a non-number is an exact milestone title. When nothing
+  matches, prints a clear empty-result message.
+- **Overview rollup (`/forge overview`).** One line per configured project in
+  both single- and multi-project mode: canonical role counts plus active
+  milestone progress `done/total` (first milestone with non-done items) or
+  `no active milestone`. It reads only the board state (no extra API calls).
 - **Setup / update.** `/forge setup` discovers only boards owned by the repo's
   owner (organization or personal account), linked-to-repo boards first,
   detects fields and the stack gate, writes `.forge.toml`, installs the
@@ -886,7 +922,7 @@ PRs). In the project it leaves:
 | forge configuration | `<repo>/.forge.toml` |
 | installed skills | `<repo>/.omp/skills/{design,sdlc,forge-retrospect}/` |
 | installed agents | `<repo>/.omp/agents/` |
-| docs scaffold | `<repo>/docs/{vision.md,glossary.md,AGENTS.md,adr/README.md,requirements/README.md,99-implementation-guide.md}` |
+| docs scaffold | `<repo>/docs/{vision.md,glossary.md,AGENTS.md,risks.md,feedback.md,planning.md,CHANGELOG.md,adr/README.md,requirements/README.md,99-implementation-guide.md}` |
 | design ledger + notes | `<repo>/docs/design/topics.md`, `T-NNN-*.md`, `HANDOFF.md` |
 | issue template | `<repo>/.github/ISSUE_TEMPLATE/implementation-task.md` |
 

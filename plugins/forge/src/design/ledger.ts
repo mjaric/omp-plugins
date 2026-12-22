@@ -380,14 +380,18 @@ function findBlockCycles(
 }
 
 /**
- * Validate the ledger: unknown `Blocked by` references, self-blocks, and
- * blocker cycles. Returns human-readable error messages.
+ * Validate the ledger: duplicate topic ids, unknown `Blocked by` references,
+ * self-blocks, and blocker cycles. Returns human-readable error messages.
  */
 export function validateLedger(topics: readonly DesignTopic[]): string[] {
 	const errors: string[] = [];
 	const byId = new Map<string, DesignTopic>();
 	for (const topic of topics) {
-		if (!byId.has(topic.id)) byId.set(topic.id, topic);
+		if (byId.has(topic.id)) {
+			errors.push(`duplicate topic id ${topic.id}`);
+			continue;
+		}
+		byId.set(topic.id, topic);
 	}
 	for (const topic of topics) {
 		for (const rawRef of topic.blockedBy) {

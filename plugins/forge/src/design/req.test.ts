@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { dirname, join } from "node:path";
 import type { DesignFs } from "./fs";
 import { findTopic, readTopics } from "./ledger";
-import { formatReqSummary, recordRequirement } from "./req";
+import { formatReqSummary, nextReqId, recordRequirement } from "./req";
 
 const cwd = "/project";
 
@@ -332,5 +332,51 @@ describe("recordRequirement — validation errors (transactional)", () => {
 			recordRequirement(cwd, "T-002", "REQ-UI-001", "The UI MUST render (G1).", fs),
 		).toThrow(/docs\/AGENTS\.md is missing/);
 		expect(fs.exists(join(cwd, "docs/requirements/ui.md"))).toBe(false);
+	});
+});
+
+describe("nextReqId", () => {
+	it("starts at 001 when the domain has no defined ids", () => {
+		const fs = fakeFs({});
+		expect(nextReqId(cwd, "UI", fs)).toBe("REQ-UI-001");
+	});
+
+	it("allocates max suffix + 1 for the domain across requirement files", () => {
+		const fs = fakeFs({
+			"docs/requirements/ui.md": uiFile("draft", [
+				"- `[REQ-UI-001]` The UI MUST render (G1).",
+				"- `[REQ-UI-003]` The UI MUST scroll (G1).",
+			]),
+			"docs/requirements/mm.md": uiFile("draft", [
+				"- `[REQ-MM-010]` The model MUST parse (G1).",
+			]),
+		});
+		expect(nextReqId(cwd, "ui", fs)).toBe("REQ-UI-004");
+		expect(nextReqId(cwd, "MM", fs)).toBe("REQ-MM-011");
+	});
+
+	it("treats a lowercase suffix as its base number", () => {
+		const fs = fakeFs({
+			"docs/requirements/ui.md": uiFile("accepted", [
+				"- `[REQ-UI-001a]` The UI MUST render (G1).",
+			]),
+		});
+		expect(nextReqId(cwd, "UI", fs)).toBe("REQ-UI-002");
+	});
+
+	it("scans nested requirement files", () => {
+		const fs = fakeFs({
+			"docs/requirements/nested/ui.md": uiFile("draft", [
+				"- `[REQ-UI-007]` The UI MUST render (G1).",
+			]),
+		});
+		expect(nextReqId(cwd, "UI", fs)).toBe("REQ-UI-008");
+	});
+
+	it("rejects invalid domains with a clear error", () => {
+		const fs = fakeFs({});
+		for (const bad of ["", "UI-1", "U_I", "UI X"]) {
+			expect(() => nextReqId(cwd, bad, fs)).toThrow(/invalid requirement domain/);
+		}
 	});
 });

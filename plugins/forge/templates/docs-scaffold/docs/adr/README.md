@@ -1,7 +1,12 @@
 # Architecture Decision Records
 
 Decisions that constrain the system's structure, boundaries, naming, or public
-shape. Format: `NNNN-kebab-slug.md`, sequential, never renumbered.
+shape. Format: `NNNN-kebab-slug.md`, sequential (`max + 1`, allocated by
+`/forge design adr` in TypeScript, never by an LLM scanning the docs). Never
+renumber during a session; parallel branches can allocate the same number, so
+resolve the collision at PR merge by renumbering the duplicate to the next
+`max + 1` and updating its index/reverse-index/links. `/forge design check`
+flags duplicate ADR numbers.
 
 Authority: `docs/vision.md` + `docs/requirements/` → accepted ADRs →
 `docs/architecture.md` (and subsystem docs). If a design or implementation

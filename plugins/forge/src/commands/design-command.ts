@@ -36,6 +36,7 @@ import {
 	findTopic,
 	formatOpenBlockers,
 	formatTopicList,
+	isTopicMetaKey,
 	LEDGER_PATH,
 	nextFocus,
 	openBlockers,
@@ -44,9 +45,10 @@ import {
 	updateTopic,
 	updateTopicMeta,
 	type DesignTopic,
+	type TopicMetaKey,
 } from "../design/ledger";
 import { ensureTopicNote, parseOpenQuestions } from "../design/notes";
-import { formatReqSummary, recordRequirement } from "../design/req";
+import { formatReqSummary, nextReqId, recordRequirement } from "../design/req";
 import {
 	formatNoResumeMessage,
 	formatResumeNotice,
@@ -54,26 +56,44 @@ import {
 	type ResumeSource,
 } from "../design/resume";
 import { formatStateChange, setTopicState, STATE_STATUSES } from "../design/state";
+import {
+	commandPromptUi,
+	openTopics,
+	pickAdr,
+	pickContentDoc,
+	pickTopic,
+	promptSelect,
+	promptText,
+	type PromptUi,
+} from "./design-prompts";
 
 export const DESIGN_USAGE = [
 	"Forge design — pre-spec sessions (one topic per session, docs only)",
 	"",
 	"  list                        show the topic ledger (docs/design/topics.md)",
-	"  new <title>                 add a captured topic (allocates T-NNN)",
-	"  req <T-NNN> <REQ-ID> <text> record a requirement definition citing a goal " +
-		"(file/reverse index/ledger)",
+	"  new [title]                 add a captured topic (allocates T-NNN; prompts in UI)",
+	"  req <T-NNN> <REQ-ID|DOMAIN> <text>  record a requirement definition citing a goal " +
+		"(DOMAIN auto-allocates REQ-<DOMAIN>-NNN; file/reverse index/ledger)",
 	"  adr <T-NNN> <title>         scaffold a proposed ADR (file/index/reverse index/ledger)",
+	"  review <path>               set a content doc to review (draft -> review)",
+	"  accept <path>               human: accept a reviewed content doc (review -> accepted)",
 	"  start <T-NNN>               emit the design-session contract + todo agenda",
+	"  resume                      start the next focus from HANDOFF.md or next topic",
 	"  state <T-NNN> <status>      set ledger status (" + STATE_STATUSES.join("|") + ")",
 	"  meta <T-NNN> <priority|owner|target> <value>  set a product field " +
 		"(-/none clears)",
 	"  decide <T-NNN> <ADR-ref>    record human ADR acceptance (status/index/ledger)",
+	"  block <T-NNN> <blocker-id>  add a blocker topic",
+	"  unblock <T-NNN> [blocker-id]  remove one blocker, or clear all",
 	"  park <T-NNN> [reason]       park the topic (session docs-only gate; to be continued)",
 	"  check                       validate headers, goals, REQ ids, glossary, " +
-		"slices, ADRs, links, reverse index",
+		"slices, ADRs, links, reverse index; duplicate T-NNN/REQ/ADR ids",
 	"  done <T-NNN>                close the topic (session docs-only + docs check gates)",
 	"  handoff <T-NNN>             write docs/design/HANDOFF.md " +
 		"(session docs-only + docs check gates)",
+	"",
+	"Missing arguments prompt interactively when UI is available; cancelling changes nothing.",
+	"Ids allocate max+1 in TypeScript (T-NNN, REQ-<DOMAIN>-NNN, ADR-NNNN); check flags duplicates.",
 ].join("\n");
 
 function notify(
@@ -187,13 +207,51 @@ async function cmdList(ctx: ExtensionCommandContext): Promise<void> {
 	notify(ctx, `${prefix}${formatTopicList(topics)}`, "info");
 }
 
+type TopicMetaValues = Partial<Record<TopicMetaKey, string>>;
+
+const TOPIC_META_PLACEHOLDERS: Record<TopicMetaKey, string> = {
+	priority: "P1 (leave empty to skip)",
+	owner: "Owner (leave empty to skip)",
+	target: "2026-01-31 (leave empty to skip)",
+};
+
+async function promptTopicMeta(ui: PromptUi): Promise<TopicMetaValues | undefined> {
+	const values: TopicMetaValues = {};
+	for (const key of TOPIC_META_KEYS) {
+		const value = await promptText(ui, `Optional ${key}:`, TOPIC_META_PLACEHOLDERS[key]);
+		if (value === undefined) return undefined;
+		if (value.length > 0) values[key] = value;
+	}
+	return values;
+}
+
 async function cmdNew(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const title = args.join(" ").trim();
+	let title = args.join(" ").trim();
+	let meta: TopicMetaValues = {};
 	if (title.length === 0) {
-		notify(ctx, "Usage: /forge design new <title>", "warning");
-		return;
+		if (!ctx.hasUI) {
+			notify(ctx, "Usage: /forge design new <title>", "warning");
+			return;
+		}
+		const ui = commandPromptUi(ctx);
+		const entered = await promptText(ui, "Design topic title:", "Short outcome-oriented title");
+		if (entered === undefined) return;
+		title = entered;
+		if (title.length === 0) {
+			notify(ctx, "forge design: topic title is empty — nothing added.", "warning");
+			return;
+		}
+		const prompted = await promptTopicMeta(ui);
+		if (prompted === undefined) return;
+		meta = prompted;
 	}
 	const topic = addTopic(ctx.cwd, title);
+	for (const key of TOPIC_META_KEYS) {
+		const value = meta[key];
+		if (value !== undefined && value.length > 0) {
+			updateTopicMeta(ctx.cwd, topic.id, key, value);
+		}
+	}
 	const message = [
 		`forge design: ${topic.id} added — ${topic.title} (captured).`,
 		`Start it with /forge design start ${topic.id}.`,
@@ -201,35 +259,110 @@ async function cmdNew(args: readonly string[], ctx: ExtensionCommandContext): Pr
 	notify(ctx, message, "info");
 }
 
-async function cmdReq(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
-	const reqId = args[1] ?? "";
-	const statement = args.slice(2).join(" ").trim();
-	if (rawId.length === 0 || reqId.length === 0 || statement.length === 0) {
+async function resolveReqArgs(
+	args: readonly string[],
+	ctx: ExtensionCommandContext,
+): Promise<{ topicId: string; idArg: string; statement: string } | undefined> {
+	let topicId = args[0] ?? "";
+	let idArg = args[1] ?? "";
+	let statement = args.slice(2).join(" ").trim();
+	if (topicId.length > 0 && idArg.length > 0 && statement.length > 0) {
+		return { topicId, idArg, statement };
+	}
+	if (!ctx.hasUI) {
 		notify(
 			ctx,
-			"Usage: /forge design req <T-NNN> <REQ-ID> <statement...>",
+			"Usage: /forge design req <T-NNN> <REQ-ID|DOMAIN> <statement...>",
 			"warning",
 		);
-		return;
+		return undefined;
 	}
+	const ui = commandPromptUi(ctx);
+	if (topicId.length === 0) {
+		const picked = await pickTopic(
+			ui,
+			readTopics(ctx.cwd),
+			"Select the topic for this requirement",
+		);
+		if (picked === undefined) return undefined;
+		topicId = picked;
+	}
+	if (idArg.length === 0) {
+		const entered = await promptText(ui, "Requirement domain (e.g. UI):", "UI");
+		if (entered === undefined) return undefined;
+		if (entered.length === 0) {
+			notify(ctx, "forge design: requirement domain is empty.", "warning");
+			return undefined;
+		}
+		idArg = entered;
+	}
+	if (statement.length === 0) {
+		const entered = await promptText(
+			ui,
+			"Requirement statement:",
+			"The <system> MUST ... (G1)",
+		);
+		if (entered === undefined) return undefined;
+		if (entered.length === 0) {
+			notify(ctx, "forge design: requirement statement is empty.", "warning");
+			return undefined;
+		}
+		statement = entered;
+	}
+	return { topicId, idArg, statement };
+}
+
+async function cmdReq(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
+	const resolved = await resolveReqArgs(args, ctx);
+	if (resolved === undefined) return;
 	try {
-		const result = recordRequirement(ctx.cwd, rawId, reqId, statement);
+		const raw = resolved.idArg.trim();
+		const reqId = /^REQ-/i.test(raw) ? raw : nextReqId(ctx.cwd, raw);
+		const result = recordRequirement(ctx.cwd, resolved.topicId, reqId, resolved.statement);
 		notify(ctx, formatReqSummary(result), "info");
 	} catch (error) {
 		notifyCaught(ctx, error);
 	}
 }
 
-async function cmdAdr(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
-	const title = args.slice(1).join(" ").trim();
-	if (rawId.length === 0 || title.length === 0) {
+async function resolveAdrArgs(
+	args: readonly string[],
+	ctx: ExtensionCommandContext,
+): Promise<{ topicId: string; title: string } | undefined> {
+	let topicId = args[0] ?? "";
+	let title = args.slice(1).join(" ").trim();
+	if (topicId.length > 0 && title.length > 0) return { topicId, title };
+	if (!ctx.hasUI) {
 		notify(ctx, "Usage: /forge design adr <T-NNN> <title...>", "warning");
-		return;
+		return undefined;
 	}
+	const ui = commandPromptUi(ctx);
+	if (topicId.length === 0) {
+		const picked = await pickTopic(
+			ui,
+			openTopics(readTopics(ctx.cwd)),
+			"Select the topic for this ADR",
+		);
+		if (picked === undefined) return undefined;
+		topicId = picked;
+	}
+	if (title.length === 0) {
+		const entered = await promptText(ui, "ADR title:", "Short decision title");
+		if (entered === undefined) return undefined;
+		if (entered.length === 0) {
+			notify(ctx, "forge design: ADR title is empty.", "warning");
+			return undefined;
+		}
+		title = entered;
+	}
+	return { topicId, title };
+}
+
+async function cmdAdr(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
+	const resolved = await resolveAdrArgs(args, ctx);
+	if (resolved === undefined) return;
 	try {
-		const result = scaffoldAdr(ctx.cwd, rawId, title);
+		const result = scaffoldAdr(ctx.cwd, resolved.topicId, resolved.title);
 		notify(ctx, formatAdrScaffoldSummary(result), "info");
 	} catch (error) {
 		notifyCaught(ctx, error);
@@ -241,10 +374,15 @@ async function cmdDocStatus(
 	action: "review" | "accept",
 	ctx: ExtensionCommandContext,
 ): Promise<void> {
-	const rawPath = args[0] ?? "";
+	let rawPath = args[0] ?? "";
 	if (rawPath.length === 0) {
-		notify(ctx, `Usage: /forge design ${action} <path>`, "warning");
-		return;
+		if (!ctx.hasUI) {
+			notify(ctx, `Usage: /forge design ${action} <path>`, "warning");
+			return;
+		}
+		const picked = await pickContentDoc(commandPromptUi(ctx), ctx.cwd);
+		if (picked === undefined) return;
+		rawPath = picked;
 	}
 	try {
 		const result =
@@ -257,28 +395,92 @@ async function cmdDocStatus(
 	}
 }
 
-async function cmdBlock(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
-	const rawBlocker = args[1] ?? "";
-	if (rawId.length === 0 || rawBlocker.length === 0) {
+async function resolveBlockArgs(
+	args: readonly string[],
+	ctx: ExtensionCommandContext,
+): Promise<{ topicId: string; blockerId: string } | undefined> {
+	let topicId = args[0] ?? "";
+	let blockerId = args[1] ?? "";
+	if (topicId.length > 0 && blockerId.length > 0) return { topicId, blockerId };
+	if (!ctx.hasUI) {
 		notify(ctx, "Usage: /forge design block <T-NNN> <blocker-id>", "warning");
-		return;
+		return undefined;
 	}
+	const ui = commandPromptUi(ctx);
+	const topics = readTopics(ctx.cwd);
+	if (topicId.length === 0) {
+		const picked = await pickTopic(ui, openTopics(topics), "Select the topic to block");
+		if (picked === undefined) return undefined;
+		topicId = picked;
+	}
+	if (blockerId.length === 0) {
+		const ownId = findTopic(topics, topicId)?.id ?? topicId;
+		const candidates = openTopics(topics).filter((topic) => topic.id !== ownId);
+		const picked = await pickTopic(ui, candidates, "Select the blocker topic");
+		if (picked === undefined) return undefined;
+		blockerId = picked;
+	}
+	return { topicId, blockerId };
+}
+
+async function cmdBlock(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
+	const resolved = await resolveBlockArgs(args, ctx);
+	if (resolved === undefined) return;
 	try {
-		notify(ctx, formatBlockSummary(blockTopic(ctx.cwd, rawId, rawBlocker)), "info");
+		notify(
+			ctx,
+			formatBlockSummary(blockTopic(ctx.cwd, resolved.topicId, resolved.blockerId)),
+			"info",
+		);
 	} catch (error) {
 		notifyCaught(ctx, error);
 	}
 }
 
+const ALL_BLOCKERS_LABEL = "all blockers";
+
+type UnblockChoice = { kind: "blocker"; id: string } | { kind: "all" };
+
+async function pickUnblockChoice(
+	ui: PromptUi,
+	topic: DesignTopic,
+	blockers: readonly string[],
+): Promise<UnblockChoice | undefined> {
+	const selected = await promptSelect(ui, `Select a blocker to remove from ${topic.id}`, [
+		...blockers,
+		ALL_BLOCKERS_LABEL,
+	]);
+	if (selected === undefined) return undefined;
+	if (selected === ALL_BLOCKERS_LABEL) return { kind: "all" };
+	return blockers.includes(selected) ? { kind: "blocker", id: selected } : undefined;
+}
+
 async function cmdUnblock(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
+	let rawId = args[0] ?? "";
+	let blockerArg = args[1];
 	if (rawId.length === 0) {
-		notify(ctx, "Usage: /forge design unblock <T-NNN> [blocker-id]", "warning");
-		return;
+		if (!ctx.hasUI) {
+			notify(ctx, "Usage: /forge design unblock <T-NNN> [blocker-id]", "warning");
+			return;
+		}
+		const ui = commandPromptUi(ctx);
+		const topics = readTopics(ctx.cwd);
+		const picked = await pickTopic(ui, openTopics(topics), "Select the topic to unblock");
+		if (picked === undefined) return;
+		rawId = picked;
+		const topic = findTopic(topics, rawId);
+		if (topic === undefined) return;
+		const blockers = topic.blockedBy.filter((ref) => ref.trim().length > 0);
+		if (blockers.length === 0) {
+			notify(ctx, `forge design: ${topic.id} has no blockers.`, "info");
+			return;
+		}
+		const choice = await pickUnblockChoice(ui, topic, blockers);
+		if (choice === undefined) return;
+		blockerArg = choice.kind === "all" ? undefined : choice.id;
 	}
 	try {
-		notify(ctx, formatUnblockSummary(unblockTopic(ctx.cwd, rawId, args[1])), "info");
+		notify(ctx, formatUnblockSummary(unblockTopic(ctx.cwd, rawId, blockerArg)), "info");
 	} catch (error) {
 		notifyCaught(ctx, error);
 	}
@@ -289,10 +491,19 @@ async function cmdStart(
 	pi: ExtensionAPI,
 	ctx: ExtensionCommandContext,
 ): Promise<void> {
-	const rawId = args[0] ?? "";
+	let rawId = args[0] ?? "";
 	if (rawId.length === 0) {
-		notify(ctx, "Usage: /forge design start <T-NNN>", "warning");
-		return;
+		if (!ctx.hasUI) {
+			notify(ctx, "Usage: /forge design start <T-NNN>", "warning");
+			return;
+		}
+		const picked = await pickTopic(
+			commandPromptUi(ctx),
+			openTopics(readTopics(ctx.cwd)),
+			"Select the topic to start",
+		);
+		if (picked === undefined) return;
+		rawId = picked;
 	}
 	const topics = readTopics(ctx.cwd);
 	const topic = findTopic(topics, rawId);
@@ -306,11 +517,22 @@ async function cmdStart(
 async function cmdResume(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
 	const topics = readTopics(ctx.cwd);
 	const candidate = resolveResumeTopic(ctx.cwd, topics);
-	if (candidate.topic === undefined || candidate.source === "none") {
+	if (candidate.topic !== undefined && candidate.source !== "none") {
+		await startTopic(candidate.topic, topics, pi, ctx, candidate.source);
+		return;
+	}
+	const open = openTopics(topics);
+	if (!ctx.hasUI || open.length === 0) {
 		notify(ctx, formatNoResumeMessage(), "info");
 		return;
 	}
-	await startTopic(candidate.topic, topics, pi, ctx, candidate.source);
+	const picked = await pickTopic(commandPromptUi(ctx), open, "Select a topic to start");
+	const topic = picked === undefined ? undefined : findTopic(topics, picked);
+	if (topic === undefined) {
+		notify(ctx, formatNoResumeMessage(), "info");
+		return;
+	}
+	await startTopic(topic, topics, pi, ctx);
 }
 
 async function startTopic(
@@ -366,15 +588,30 @@ async function startTopic(
 }
 
 async function cmdState(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
-	const rawStatus = args[1] ?? "";
+	let rawId = args[0] ?? "";
+	let rawStatus = args[1] ?? "";
 	if (rawId.length === 0 || rawStatus.length === 0) {
-		notify(
-			ctx,
-			`Usage: /forge design state <T-NNN> <status>\nStatuses: ${STATE_STATUSES.join(", ")} (close with /forge design done).`,
-			"warning",
-		);
-		return;
+		if (!ctx.hasUI) {
+			notify(
+				ctx,
+				`Usage: /forge design state <T-NNN> <status>\nStatuses: ${STATE_STATUSES.join(", ")} (close with /forge design done).`,
+				"warning",
+			);
+			return;
+		}
+		const ui = commandPromptUi(ctx);
+		if (rawId.length === 0) {
+			const picked = await pickTopic(ui, openTopics(readTopics(ctx.cwd)), "Select a topic");
+			if (picked === undefined) return;
+			rawId = picked;
+		}
+		if (rawStatus.length === 0) {
+			const picked = await promptSelect(ui, "Select the new status", STATE_STATUSES);
+			if (picked === undefined) return;
+			const status = STATE_STATUSES.find((value) => value === picked);
+			if (status === undefined) return;
+			rawStatus = status;
+		}
 	}
 	try {
 		const change = setTopicState(ctx.cwd, rawId, rawStatus);
@@ -384,10 +621,18 @@ async function cmdState(args: readonly string[], ctx: ExtensionCommandContext): 
 	}
 }
 
+function metaPlaceholder(key: TopicMetaKey): string {
+	if (key === "priority") return "P1";
+	if (key === "owner") return "maja";
+	return "2026-01-31";
+}
+
 async function cmdMeta(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
-	const rawKey = args[1] ?? "";
-	if (rawId.length === 0 || rawKey.length === 0) {
+	let rawId = args[0] ?? "";
+	let rawKey = args[1] ?? "";
+	let rawValue = args.slice(2).join(" ").trim();
+	const missingRequired = rawId.length === 0 || rawKey.length === 0;
+	if (missingRequired && !ctx.hasUI) {
 		notify(
 			ctx,
 			`Usage: /forge design meta <T-NNN> <${TOPIC_META_KEYS.join("|")}> <value...>` +
@@ -396,8 +641,32 @@ async function cmdMeta(args: readonly string[], ctx: ExtensionCommandContext): P
 		);
 		return;
 	}
+	const ui = ctx.hasUI ? commandPromptUi(ctx) : undefined;
+	if (missingRequired && ui !== undefined) {
+		if (rawId.length === 0) {
+			const picked = await pickTopic(ui, openTopics(readTopics(ctx.cwd)), "Select a topic");
+			if (picked === undefined) return;
+			rawId = picked;
+		}
+		if (rawKey.length === 0) {
+			const picked = await promptSelect(ui, "Select the product field", TOPIC_META_KEYS);
+			if (picked === undefined) return;
+			const key = TOPIC_META_KEYS.find((value) => value === picked);
+			if (key === undefined) return;
+			rawKey = key;
+		}
+	}
+	if (ui !== undefined && args.length < 3 && isTopicMetaKey(rawKey)) {
+		const entered = await promptText(
+			ui,
+			`Value for ${rawKey} (empty clears):`,
+			metaPlaceholder(rawKey),
+		);
+		if (entered === undefined) return;
+		rawValue = entered;
+	}
 	try {
-		const result = updateTopicMeta(ctx.cwd, rawId, rawKey, args.slice(2).join(" "));
+		const result = updateTopicMeta(ctx.cwd, rawId, rawKey, rawValue);
 		const summary =
 			result.value.length > 0
 				? `${result.topic.id} ${result.key} = ${result.value}`
@@ -409,19 +678,36 @@ async function cmdMeta(args: readonly string[], ctx: ExtensionCommandContext): P
 }
 
 async function cmdDecide(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
-	const adrRef = args.slice(1).join(" ").trim();
+	let rawId = args[0] ?? "";
+	let adrRef = args.slice(1).join(" ").trim();
 	if (rawId.length === 0 || adrRef.length === 0) {
-		notify(
-			ctx,
-			[
-				"Usage: /forge design decide <T-NNN> <ADR-ref>",
-				"ADR-ref: NNNN, ADR-NNNN, NNNN-slug.md, or docs/adr/NNNN-slug.md.",
-				"Human-invoked only: run after the user explicitly accepts the decision.",
-			].join("\n"),
-			"warning",
-		);
-		return;
+		if (!ctx.hasUI) {
+			notify(
+				ctx,
+				[
+					"Usage: /forge design decide <T-NNN> <ADR-ref>",
+					"ADR-ref: NNNN, ADR-NNNN, NNNN-slug.md, or docs/adr/NNNN-slug.md.",
+					"Human-invoked only: run after the user explicitly accepts the decision.",
+				].join("\n"),
+				"warning",
+			);
+			return;
+		}
+		const ui = commandPromptUi(ctx);
+		if (rawId.length === 0) {
+			const picked = await pickTopic(
+				ui,
+				openTopics(readTopics(ctx.cwd)),
+				"Select the topic for this ADR",
+			);
+			if (picked === undefined) return;
+			rawId = picked;
+		}
+		if (adrRef.length === 0) {
+			const picked = await pickAdr(ui, ctx.cwd);
+			if (picked === undefined) return;
+			adrRef = picked;
+		}
 	}
 	try {
 		const result = decideTopic(ctx.cwd, rawId, adrRef);
@@ -444,10 +730,19 @@ function noNextMessage(topics: readonly DesignTopic[], fallback: string): string
 }
 
 async function cmdPark(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
+	let rawId = args[0] ?? "";
 	if (rawId.length === 0) {
-		notify(ctx, "Usage: /forge design park <T-NNN> [reason]", "warning");
-		return;
+		if (!ctx.hasUI) {
+			notify(ctx, "Usage: /forge design park <T-NNN> [reason]", "warning");
+			return;
+		}
+		const picked = await pickTopic(
+			commandPromptUi(ctx),
+			openTopics(readTopics(ctx.cwd)),
+			"Select the topic to park",
+		);
+		if (picked === undefined) return;
+		rawId = picked;
 	}
 	const existing = findTopic(readTopics(ctx.cwd), rawId);
 	if (existing === undefined) {
@@ -464,10 +759,19 @@ async function cmdPark(args: readonly string[], ctx: ExtensionCommandContext): P
 }
 
 async function cmdDone(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
+	let rawId = args[0] ?? "";
 	if (rawId.length === 0) {
-		notify(ctx, "Usage: /forge design done <T-NNN>", "warning");
-		return;
+		if (!ctx.hasUI) {
+			notify(ctx, "Usage: /forge design done <T-NNN>", "warning");
+			return;
+		}
+		const picked = await pickTopic(
+			commandPromptUi(ctx),
+			openTopics(readTopics(ctx.cwd)),
+			"Select the topic to close",
+		);
+		if (picked === undefined) return;
+		rawId = picked;
 	}
 	const topic = findTopic(readTopics(ctx.cwd), rawId);
 	if (topic === undefined) {
@@ -488,10 +792,19 @@ async function cmdDone(args: readonly string[], ctx: ExtensionCommandContext): P
 }
 
 async function cmdHandoff(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
-	const rawId = args[0] ?? "";
+	let rawId = args[0] ?? "";
 	if (rawId.length === 0) {
-		notify(ctx, "Usage: /forge design handoff <T-NNN>", "warning");
-		return;
+		if (!ctx.hasUI) {
+			notify(ctx, "Usage: /forge design handoff <T-NNN>", "warning");
+			return;
+		}
+		const picked = await pickTopic(
+			commandPromptUi(ctx),
+			openTopics(readTopics(ctx.cwd)),
+			"Select the topic to hand off",
+		);
+		if (picked === undefined) return;
+		rawId = picked;
 	}
 	const topics = readTopics(ctx.cwd);
 	const topic = findTopic(topics, rawId);

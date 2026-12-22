@@ -1,7 +1,9 @@
 /**
- * `/forge design req <T-NNN> <REQ-ID> <statement>` — record one requirement
- * definition deterministically. Creates or appends the domain requirements
- * file (`docs/requirements/<domain>.md`), upserts the `docs/AGENTS.md`
+ * `/forge design req <T-NNN> <REQ-ID|DOMAIN> <statement>` — record one
+ * requirement definition deterministically. A DOMAIN allocates the next
+ * `REQ-<DOMAIN>-<NNN>` (`max + 1` across defined requirements); an explicit
+ * `REQ-ID` is used as given. Creates or appends the domain requirements file
+ * (`docs/requirements/<domain>.md`), upserts the `docs/AGENTS.md`
  * reverse-index row, links the file from the ledger topic, and demotes an
  * `accepted` requirements file back to `draft` when a new draft requirement is
  * added. The statement must cite at least one goal defined in
@@ -53,7 +55,8 @@ export function reqDocumentPath(domain: string): string {
 	return `${REQUIREMENTS_DIR}/${domain.toLowerCase()}.md`;
 }
 
-function listRequirementPaths(cwd: string, fs: DesignFs): string[] {
+/** Repo-relative sorted Markdown paths under `docs/requirements/`. */
+export function listRequirementPaths(cwd: string, fs: DesignFs = designFs): string[] {
 	const absoluteDir = join(cwd, REQUIREMENTS_DIR);
 	if (!fs.exists(absoluteDir)) return [];
 	return fs
@@ -61,6 +64,45 @@ function listRequirementPaths(cwd: string, fs: DesignFs): string[] {
 		.map((absolute) => relative(cwd, absolute).replaceAll("\\", "/").replace(/^\.\//, ""))
 		.filter((path) => path.endsWith(".md"))
 		.sort();
+}
+
+const REQ_DOMAIN_ARG_RE = /^[A-Za-z0-9]+$/;
+const REQ_ID_PARTS_RE = /^REQ-([A-Z0-9]+)-(\d{3,})[a-z]?$/;
+
+/** Normalize a `DOMAIN` argument (`ui` -> `UI`), rejecting invalid shapes. */
+export function normalizeReqDomain(rawDomain: string): string {
+	const domain = rawDomain.trim().toUpperCase();
+	if (!REQ_DOMAIN_ARG_RE.test(domain)) {
+		throw new Error(
+			`invalid requirement domain "${rawDomain}" — expected letters/digits (e.g. UI), ` +
+				"or an explicit REQ-<DOMAIN>-<NNN> id",
+		);
+	}
+	return domain;
+}
+
+function reqIdNumberForDomain(id: string, domain: string): number | null {
+	const match = REQ_ID_PARTS_RE.exec(id);
+	if (match === null || match[1] !== domain) return null;
+	return Number.parseInt(match[2] ?? "0", 10);
+}
+
+/**
+ * Allocate the next requirement id for `rawDomain`:
+ * `REQ-<DOMAIN>-<NNN>` = max numeric suffix for that domain across existing
+ * defined REQ ids in `docs/requirements/**` + 1 (zero-padded to 3 digits).
+ * A lowercase suffix (`REQ-UI-001a`) counts as its base number (`001`).
+ */
+export function nextReqId(cwd: string, rawDomain: string, fs: DesignFs = designFs): string {
+	const domain = normalizeReqDomain(rawDomain);
+	let max = 0;
+	for (const path of listRequirementPaths(cwd, fs)) {
+		for (const id of definedReqIds(fs.read(join(cwd, path)))) {
+			const number = reqIdNumberForDomain(id, domain);
+			if (number !== null && number > max) max = number;
+		}
+	}
+	return `REQ-${domain}-${String(max + 1).padStart(3, "0")}`;
 }
 
 function assertReqIdUnused(cwd: string, reqId: string, fs: DesignFs): void {

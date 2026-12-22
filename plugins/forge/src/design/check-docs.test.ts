@@ -406,6 +406,20 @@ describe("checkDocs — design ledger", () => {
 		expect(report.errors[0]?.message).toContain("ledger parse error");
 		expect(report.errors[0]?.message).toContain("unknown topic status");
 	});
+
+	it("reports duplicate topic ids", () => {
+		const files = docs({
+			"docs/design/topics.md": topicsLedger([
+				"| T-001 | Vision | refining | — | — | — |",
+				"| T-001 | Duplicate | captured | — | — | — |",
+			]),
+		});
+		const report = run(files);
+		expect(report.ok).toBe(false);
+		expect(report.errors).toHaveLength(1);
+		expect(report.errors[0]?.path).toBe("docs/design/topics.md");
+		expect(report.errors[0]?.message).toContain("duplicate topic id T-001");
+	});
 });
 
 describe("checkDocs — reverse index", () => {

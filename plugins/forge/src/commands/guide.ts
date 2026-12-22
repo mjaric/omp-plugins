@@ -73,12 +73,21 @@ THE LOOP (in order)
 
 DESIGN (before the spec — docs only)
   design [list]     show the mandatory topic ledger docs/design/topics.md
-  design new <t>    add a captured topic (T-NNN) — also for out-of-scope findings
-  design req N ID text  record a requirement definition citing at least one
-                    vision goal, e.g. (G1): creates/appends
+  Interactive       missing arguments prompt in a UI (cancel shows
+                    "forge design: cancelled." and changes nothing); supplied
+                    args never re-prompt; non-UI runs keep the usage warnings
+  design new <t>    add a captured topic (T-NNN) — also for out-of-scope findings;
+                    in UI prompts title then optional priority/owner/target
+  design req N ID|DOMAIN text  record a requirement definition citing at least
+                    one vision goal, e.g. (G1); a DOMAIN (letters/digits)
+                    auto-allocates the next REQ-<DOMAIN>-NNN, an explicit
+                    REQ-... id is used as given: creates/appends
                     docs/requirements/<domain>.md, updates the AGENTS.md reverse
                     index + ledger link (new/edited file is draft; an accepted
                     file is demoted to draft because the new REQ is not accepted)
+  Numbering         ids allocate max+1 in TypeScript (T-NNN, REQ-<DOMAIN>-NNN,
+                    ADR-NNNN); parallel branches may collide — check flags
+                    duplicates; renumber the duplicate to the next max+1 at merge
   design adr N title  scaffold docs/adr/NNNN-slug.md (status: proposed) + ADR
                     index row, reverse-index row, ledger link; status unchanged
   design review <path>  set a content doc (vision/glossary/requirements) to
@@ -89,7 +98,8 @@ DESIGN (before the spec — docs only)
                     never writes code — only files under docs/; refuses blocked
                     topics (resolve Blocked by first)
   design resume     start the next focus from docs/design/HANDOFF.md, or the
-                    next unblocked ledger topic when HANDOFF.md is absent
+                    next unblocked ledger topic when HANDOFF.md is absent; with
+                    no candidate, UI offers a non-done topic to pick
   design state N s  set ledger status: captured|refining|needs-decision|parked|
                     ready-for-spec (no gate; done only via design done)
   design meta N key value  set a product field on the ledger row: priority,
@@ -104,13 +114,15 @@ DESIGN (before the spec — docs only)
                     index, reverse index, ledger link; needs-decision -> refining)
   design block N B  add blocker B to topic N (rejects unknown/self/duplicate/
                     done/cycles before writing)
-  design unblock N [B]  remove blocker B, or clear all blockers when B is omitted
+  design unblock N [B]  remove blocker B, or clear all blockers when B is omitted;
+                    in UI with no topic arg, pick topic then blocker or all blockers
   design park N     park the topic with its next step ("to be continued");
                     runs the session docs-only gate
   design check      validate docs/ deterministically: status headers, goals +
                     REQ->goal traces, REQ ids, glossary table, implementation
                     slices, ADR index, relative links, AGENTS.md reverse index,
-                    ledger blockers (unknown refs, self-blocks, cycles)
+                    ledger blockers (unknown refs, self-blocks, cycles), and
+                    duplicate T-NNN / REQ / ADR ids
   design start/resume  snapshots already-dirty paths as the session baseline
   design gate       done, handoff and park refuse new out-of-scope paths (any
                     outside docs/) since that baseline; files already dirty at

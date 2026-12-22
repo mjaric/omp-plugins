@@ -425,6 +425,14 @@ describe("validateLedger", () => {
 		expect(errors[0]).toContain("dependency cycle");
 		expect(errors[0]).toContain("T-001 -> T-002 -> T-003 -> T-001");
 	});
+
+	it("reports duplicate topic ids", () => {
+		const errors = validateLedger([
+			topic("T-001", "refining"),
+			topic("T-001", "captured"),
+		]);
+		expect(errors).toContain("duplicate topic id T-001");
+	});
 });
 
 describe("topic notes", () => {

@@ -57,8 +57,18 @@ Rules validated by `/forge design check`:
 Record a definition deterministically from a design topic:
 
 ```text
-/forge design req <T-NNN> <REQ-ID> "<statement>"
+/forge design req <T-NNN> <REQ-ID|DOMAIN> "<statement>"
 ```
+
+Pass a `DOMAIN` (letters/digits, e.g. `UI`) to auto-allocate the next
+`REQ-<DOMAIN>-NNN` (`max + 1` across defined ids for that domain; a lowercase
+suffix such as `001a` counts as base `001`), or an explicit `REQ-...` id when
+one must be named. Ids allocate monotonically by TypeScript, never by an LLM
+scanning the docs; never renumber existing ids during a session. Parallel
+branches may allocate the same id — resolve collisions at PR merge by
+renumbering the duplicate to the next `max + 1` and updating its
+links/index/reverse-index rows; `/forge design check` flags duplicate `T-NNN`,
+`REQ`, and `ADR` ids.
 
 The command validates the topic, id shape, global uniqueness, and goal
 citations against `docs/vision.md` before writing. It creates or appends

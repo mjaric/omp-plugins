@@ -88,17 +88,23 @@ own.
 - Requirement definitions live under `docs/requirements/` and use the form
   `` `[REQ-<DOMAIN>-NNN]` ``; each id is unique, every `REQ-...` mention
   cites a defined id, and each definition line cites at least one defined goal.
-  IDs are never renumbered.
+  IDs allocate monotonically (`max + 1`, zero-padded) by TypeScript, never by
+  an LLM scanning the docs; never renumber existing ids during a session.
+  Parallel branches may allocate the same `T-NNN`/`REQ`/`ADR` id — resolve
+  collisions at PR merge by renumbering the duplicate to the next `max + 1`
+  and updating its links/index/reverse-index rows.
 - `/forge design check` validates status headers, goals and REQ→goal traces,
   REQ ids, the glossary table, implementation-guide slices, the ADR index,
-  relative links, this reverse index, and ledger blockers deterministically;
-  `/forge design done` and `handoff` refuse while it reports errors.
-- `/forge design req <T-NNN> <REQ-ID> <statement>` and `/forge design adr
-  <T-NNN> <title>` keep the requirements/ADR files, the ADR index and this
-  reverse index in sync; `req` validates that the statement cites at least one
-  defined goal from `docs/vision.md` (and no undefined `G<n>`), and adding a
-  draft requirement to an `accepted` requirements file demotes that file to
-  `draft`.
+  relative links, this reverse index, ledger blockers, and duplicate
+  `T-NNN`/`REQ`/`ADR` ids deterministically; `/forge design done` and
+  `handoff` refuse while it reports errors.
+- `/forge design req <T-NNN> <REQ-ID|DOMAIN> <statement>` and
+  `/forge design adr <T-NNN> <title>` keep the requirements/ADR files, the ADR
+  index and this reverse index in sync; a `DOMAIN` (letters/digits) allocates
+  the next `REQ-<DOMAIN>-NNN`, an explicit `REQ-...` id is used as given,
+  `req` validates that the statement cites at least one defined goal from
+  `docs/vision.md` (and no undefined `G<n>`), and adding a draft requirement
+  to an `accepted` requirements file demotes that file to `draft`.
 
 ## Reverse index
 

@@ -63,9 +63,14 @@ describe("getForgeArgumentCompletions — per-subcommand extras", () => {
 			"new",
 			"req",
 			"adr",
+			"review",
+			"accept",
 			"start",
+			"resume",
 			"state",
 			"decide",
+			"block",
+			"unblock",
 			"park",
 			"check",
 			"done",
@@ -74,5 +79,10 @@ describe("getForgeArgumentCompletions — per-subcommand extras", () => {
 		expect(items.find((item) => item.label === "start")?.value).toBe("design start ");
 		expect(items.find((item) => item.label === "req")?.value).toBe("design req ");
 		expect(items.find((item) => item.label === "adr")?.value).toBe("design adr ");
+		expect(items.find((item) => item.label === "review")?.value).toBe("design review ");
+		expect(items.find((item) => item.label === "accept")?.value).toBe("design accept ");
+		expect(items.find((item) => item.label === "block")?.value).toBe("design block ");
+		expect(items.find((item) => item.label === "unblock")?.value).toBe("design unblock ");
+		expect(items.find((item) => item.label === "resume")?.value).toBe("design resume");
 	});
 });

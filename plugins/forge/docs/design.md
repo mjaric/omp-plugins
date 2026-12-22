@@ -41,16 +41,19 @@ ledger, `T-NNN` allocation, the session contract with its `todo init` agenda,
 and the docs-only gate before closing a session. Judgment work (options,
 tradeoffs, ADR drafts) goes to the `arch` subagent; **only the human accepts
 an ADR or promotes a draft requirement.** Human ADR acceptance is recorded
-deterministically with `/forge design decide`.
+deterministically with `/forge design decide`; content docs move
+`draft -> review` with `/forge design review <path>` (agents may run it) and
+`review -> accepted` only through the human-invoked `/forge design accept
+<path>`.
 
 ## 2. Actors
 
 | Actor | Type | Responsibility | May change | Never does |
 |---|---|---|---|---|
 | **Product owner** (human) | Human | Owns vision, goals/non-goals, priorities; decides scope; accepts ADRs and requirements; approves promotion | `docs/vision.md`, `docs/glossary.md`, decisions, `accepted` ADRs, promoted `REQ-*` | Lets an agent decide architecture or widen scope silently |
-| **Design-session agent** (`design` skill, main session) | LLM agent | Runs one topic per session: commits the emitted `todo init` agenda first, then Scope → Refine → Decide? → Verify → Handoff; drafts requirements, records open questions, captures out-of-scope findings in the ledger | `docs/design/`, `docs/requirements/`, `docs/adr/`, `docs/vision.md`, `docs/glossary.md`, `docs/AGENTS.md` | Writes code/manifests/scripts; mixes two topics in one session; accepts an ADR; skips the ledger |
+| **Design-session agent** (`design` skill, main session) | LLM agent | Runs one topic per session: commits the emitted `todo init` agenda first, then Scope → Refine → Decide? → Verify → Handoff; drafts requirements, records open questions, captures out-of-scope findings in the ledger; runs `/forge design review <path>` on completed drafts | `docs/design/`, `docs/requirements/`, `docs/adr/`, `docs/vision.md`, `docs/glossary.md`, `docs/AGENTS.md` | Writes code/manifests/scripts; mixes two topics in one session; accepts an ADR/doc; skips the ledger |
 | **Architect** (`arch` agent, `@slow` role) | LLM agent | Assesses a decision: 2–3 options with consequences/invariants/cost/risk and an ADR draft (`status: proposed`) | Report / ADR proposal only | Edits code; accepts an ADR; decides for the user |
-| **Forge core** (plugin TypeScript) | Deterministic machinery | Ensures and edits the ledger; creates topic notes; allocates `T-NNN`; builds the agenda + session contract; enforces the docs-only gate and the deterministic docs check; records human ADR acceptance (`decide`); writes `HANDOFF.md` | Ledger rows, topic notes, contract emission, `HANDOFF.md`, ADR acceptance files | Anything requiring judgment (what a requirement says, whether an ADR is accepted) |
+| **Forge core** (plugin TypeScript) | Deterministic machinery | Ensures and edits the ledger; creates topic notes; allocates `T-NNN`; builds the agenda + session contract; enforces the docs-only gate and the deterministic docs check; records human doc/ADR acceptance (`review`/`accept`/`decide`); edits blockers (`block`/`unblock`); resolves `resume`; writes `HANDOFF.md` | Ledger rows, topic notes, contract emission, `HANDOFF.md`, doc status/blocker edits, ADR acceptance files | Anything requiring judgment (what a requirement says, whether an ADR or doc is accepted) |
 | **`todo` agenda** (omp harness) | Deterministic session state | Holds the phases and items of the current session, HUD, one `in_progress` at a time, completion reminders | Session todo list | Durable repo state (lost on `/new`) |
 
 ## 3. Artifacts
@@ -77,6 +80,12 @@ accepted` for `docs/adr/NNNN-*.md`. Role files (`docs/AGENTS.md`,
 `docs/adr/README.md`, `docs/design/topics.md`, `docs/design/HANDOFF.md`,
 `docs/design/T-NNN-*.md`) are exempt — the ledger is a topic note's status.
 Agents may write `draft`/`review`/`proposed`; only the human sets `accepted`.
+Content docs move `draft -> review -> accepted`: `/forge design review <path>`
+sets `review` (idempotent; an `accepted` doc is refused, never demoted), and
+the human-invoked `/forge design accept <path>` requires `review` and sets
+`accepted` (a `draft` refuses with a pointer to `review`). ADRs use
+`/forge design decide` instead; `accept`/`review` reject ADRs, role files,
+design notes and other non-content paths without writing.
 
 Draft material lives in the topic note; nothing becomes normative by being
 written there. Promotion (draft → `docs/requirements/`, `proposed` → accepted
@@ -136,6 +145,24 @@ stateDiagram-v2
 | `* → parked` | `/forge design park T-NNN [reason]` | Human | Status `parked`; `next_step` = reason (or existing next step, or "to be continued"); not gated |
 | `refining → done` / `ready-for-spec → done` | `/forge design done T-NNN` | Human (command) | Docs-only gate then docs check; refuses on any change outside `docs/` or any check error; then status `done` and next topic suggested |
 | `any → [*]` (session end) | `/forge design handoff T-NNN` | Human (command) | Docs-only gate then docs check; writes `HANDOFF.md` (last focus, next step, links, next topic, open topics) |
+| `Blocked by` add | `/forge design block T-NNN <blocker-id>` | Agent or human (command) | Validates topic/blocker existence, no self-block, no duplicate, blocker not `done`, and no cycle (`validateLedger` on the prospective ledger) before writing; persists canonical blocker id |
+| `Blocked by` remove | `/forge design unblock T-NNN [blocker-id]` | Agent or human (command) | Removes one matching blocker, or clears all when the id is omitted (reports no-op when none); validates the prospective ledger before writing |
+
+Document status transitions (content docs, not the topic ledger):
+
+```mermaid
+stateDiagram-v2
+  [*] --> draft: /forge design req or scaffold
+  draft --> review: /forge design review (agent or human)
+  review --> accepted: /forge design accept (human)
+  review --> review: review (idempotent)
+  accepted --> accepted: accept (idempotent)
+```
+
+`review` refuses an `accepted` doc (never demotes it); `accept` refuses a
+`draft` with a pointer to `/forge design review <path>`. Invalid frontmatter
+or a non-content path (ADR, role file, design note, missing file) errors
+before any write. ADRs keep `proposed -> accepted` via `/forge design decide`.
 
 `nextFocus` picks the suggested next **unblocked** topic in priority order:
 `refining` → `needs-decision` → `captured` → `ready-for-spec` → `parked`.
@@ -155,7 +182,14 @@ Notes:
 - `Blocked by` is enforced: a blocker is resolved only when the referenced
   topic exists and is `done`; unknown references count as blocking (missing).
   `start` refuses blocked topics before creating/updating anything; `check`
-  reports unknown references, self-blocks, and cycles.
+  reports unknown references, self-blocks, and cycles. Edit blockers with
+  `/forge design block <T-NNN> <blocker-id>` and `/forge design unblock
+  <T-NNN> [blocker-id]` instead of hand-editing the ledger; both validate all
+  preconditions before writing.
+- Content docs move `draft -> review -> accepted` with `/forge design review
+  <path>` (agent or human; refuses `accepted`) and `/forge design accept
+  <path>` (human-invoked; requires `review`). `/forge design decide
+  <T-NNN> <ADR-ref>` remains the ADR acceptance gate.
 - A `done` topic cannot be restarted (`start` warns); create a new topic.
 - `park` does not run the docs-only gate or docs check; `done` and `handoff`
   do. `/forge design check` runs the check on demand.
@@ -188,8 +222,13 @@ Notes:
   | --- | --- | --- | --- |
   ```
 
-- The next session starts with `/forge design start <next>` — the contract
-  carries that topic's agenda again. Transcripts are not the durable state.
+- The next session starts with `/forge design resume` (reads the next focus
+  from the `## Next session` section of `HANDOFF.md` — `/forge design start
+  T-NNN` or `Topic: T-NNN` — verifies the topic exists and is not `done`, and
+  falls back to `nextFocus` when `HANDOFF.md` is missing; no candidate reports
+  how to list or add one) or with `/forge design start <next>`. Both share the
+  same start path: blocked-topic refusal, note creation, `captured|parked ->
+  refining`, contract + agenda emission. Transcripts are not the durable state.
 
 ## 7. Verification (design exit criteria)
 
@@ -235,13 +274,13 @@ target-file frontmatter where applicable.
 | Gate | Owner | What it enforces |
 |---|---|---|
 | **Ledger gate** | Forge core (rule) | Every `/forge design` command ensures `docs/design/topics.md` exists; the skill forbids working a topic that is not in the ledger |
-| **Blocker gate** | Forge core (`openBlockers`, `checkDocs`) | Unresolved `Blocked by` entries (non-`done` or missing topic) make `start` refuse and are skipped by `nextFocus`; `check` reports unknown refs, self-blocks, and cycles |
+| **Blocker gate** | Forge core (`openBlockers`, `checkDocs`, `block`/`unblock`) | Unresolved `Blocked by` entries (non-`done` or missing topic) make `start` refuse and are skipped by `nextFocus`; `block` rejects unknown refs, self-blocks, duplicates, `done` blockers and cycles before writing; `unblock` removes one or clears all; `check` reports unknown refs, self-blocks, and cycles |
 | **Agenda gate** | Skill + contract | The session's first action is committing the emitted `todo init` agenda; phases drive the conversation |
 | **Docs-only gate** | Forge core (rule) | `done` and `handoff` refuse while `git status --porcelain` shows any path outside `docs/` (code, manifests, scripts) |
 | **Docs check gate** | Forge core (`checkDocs`) | Deterministic: required docs, frontmatter status headers, REQ definitions/mentions, ADR numbering + index links, relative links, reverse index, design ledger blockers. `check` reports; `done`/`handoff` refuse while it fails |
 | **Decompose readiness gate** | Forge core (`checkDecomposeReadiness`) | `/forge decompose <slice>` refuses before emitting the LLM prompt unless `docs/design/topics.md` exists and parses, the docs check passes, the slice resolves to one unblocked topic in `ready-for-spec`/`done` (by `T-NNN` or slugified title), every ADR and requirement doc is `accepted`, and at least one `REQ` is defined under `docs/requirements/` |
 | **Focus gate** | Skill | One topic per session; out-of-scope findings go to the ledger; a new focus starts in a new session |
-| **Decision gate** | **Human** | Agents may draft options and `proposed` ADRs (`status: proposed`); only the human sets `status: accepted` (recorded deterministically by `/forge design decide`) or promotes a requirement |
+| **Decision gate** | **Human** | Agents may draft options and `proposed` ADRs (`status: proposed`) and may move content drafts to `review` with `/forge design review <path>`; only the human sets content docs `accepted` (`/forge design accept <path>`, requires `review`) or ADRs `accepted` (`/forge design decide`) |
 | **Docs scaffold** | Forge core (setup/update) | Seeds `docs/vision.md`, `docs/glossary.md`, `docs/AGENTS.md` (rules + reverse index), `docs/adr/README.md`, `docs/99-implementation-guide.md`, `.github/ISSUE_TEMPLATE/implementation-task.md` and the ledger; never overwrites existing files |
 
 Design does **not** enforce how implementation readiness is proven (spike,
@@ -257,9 +296,14 @@ hardcoding them in forge.
 | `/forge design new <title>` | TS | Allocate `T-NNN`; append a `captured` row |
 | `/forge design req <T-NNN> <REQ-ID> <statement...>` | TS | Record a REQ definition: create/append `docs/requirements/<domain>.md` (`draft`; `accepted` file demoted to `draft`), upsert reverse-index row, link the file from the topic; validates topic/id uniqueness/frontmatter before writing |
 | `/forge design adr <T-NNN> <title...>` | TS | Scaffold `docs/adr/NNNN-<slug>.md` (`status: proposed`), append ADR index row, upsert reverse-index row, link from the topic (status unchanged); validates topic/index/reverse index before writing |
+| `/forge design review <path>` | TS | Content doc (`docs/vision.md`, `docs/glossary.md`, `docs/requirements/**/*.md`): set frontmatter `status: review` (`draft -> review`; idempotent; `accepted` refuses; rejects non-content paths and invalid frontmatter without writing) |
+| `/forge design accept <path>` | TS (human-invoked) | Content doc acceptance gate: requires `review`, sets `status: accepted`; `draft` refuses with a pointer to `review`; idempotent when already accepted |
 | `/forge design start <T-NNN>` | TS + skill | Refuse if blocked; create note if missing, add link, set `refining` (from `captured`/`parked`), emit contract + `todo init` agenda |
+| `/forge design resume` | TS + skill | Same as `start` for the next focus parsed from `HANDOFF.md` (`## Next session`: `/forge design start T-NNN` or `Topic: T-NNN`); validates the topic exists and is not `done`; falls back to `nextFocus` when `HANDOFF.md` is missing; no candidate prints the list/new hint |
 | `/forge design state <T-NNN> <status>` | TS | Deterministic ledger status edit (`captured`, `refining`, `needs-decision`, `parked`, `ready-for-spec`); `done` rejected (use `design done`) |
 | `/forge design decide <T-NNN> <ADR-ref>` | TS (human-invoked) | Record ADR acceptance: ADR frontmatter `accepted`, ADR index row, reverse-index row, ledger link; `needs-decision` → `refining` |
+| `/forge design block <T-NNN> <blocker-id>` | TS | Add a blocker to the topic's `Blocked by` list; rejects unknown topic/blocker, self-block, duplicate, `done` blocker, and cycles before writing |
+| `/forge design unblock <T-NNN> [blocker-id]` | TS | Remove one blocker (error when not present), or clear all blockers when the id is omitted (no-op when none); validates before writing |
 | `/forge design park <T-NNN> [reason]` | TS | Status `parked` + `next_step` ("to be continued") |
 | `/forge design check` | TS | Deterministic docs check: status headers, REQ ids, ADR index, relative links, reverse index, ledger blockers |
 | `/forge design done <T-NNN>` | TS | Docs-only + docs check gates, then status `done`; suggests next topic |

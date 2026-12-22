@@ -283,11 +283,15 @@ file, ADR index, reverse index and ledger link; the human's explicit `accepted`
 decision is recorded by the human-invoked `/forge design decide`, which also
 updates the ADR index, reverse index and ledger link), requirements are
 recorded deterministically with `/forge design req` (draft file, reverse index,
-ledger link; an `accepted` requirements file is demoted to `draft`), out-of-scope findings
-are captured in the ledger, and `Blocked by` is enforced (`start` refuses
-blocked topics; next focus skips them). `handoff` writes
-`docs/design/HANDOFF.md` for the next session. Full model, artifacts, topic
-state machine, transitions and gates: [`design.md`](design.md).
+ledger link; an `accepted` requirements file is demoted to `draft`), content
+docs move `draft -> review -> accepted` via `/forge design review <path>`
+(agent or human) and the human-invoked `/forge design accept <path>`, and
+out-of-scope findings are captured in the ledger. `Blocked by` is edited with
+`/forge design block`/`unblock` and enforced (`start` refuses blocked topics;
+next focus skips them). `handoff` writes `docs/design/HANDOFF.md` for the next
+session, where `/forge design resume` starts the named next focus. Full model,
+artifacts, topic state machine, transitions and gates:
+[`design.md`](design.md).
 
 Handoff to this delivery loop: a topic whose requirements and ADRs are settled
 (`ready-for-spec`/`done`) becomes the scope for `/forge decompose <slice>`,

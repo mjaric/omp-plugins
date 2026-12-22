@@ -248,7 +248,8 @@ export interface OpenBlocker {
 	status: TopicStatus | "missing";
 }
 
-function normalizeBlockerId(raw: string): string {
+/** Canonicalize a `Blocked by` reference (`t-2` -> `T-002`). */
+export function normalizeBlockerId(raw: string): string {
 	const trimmed = raw.trim();
 	return /^T?-?\d+$/i.test(trimmed) ? normalizeTopicId(trimmed) : trimmed.toUpperCase();
 }

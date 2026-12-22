@@ -10,8 +10,19 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
 import { buildDesignContract } from "../design/agenda";
 import { formatAdrScaffoldSummary, scaffoldAdr } from "../design/adr-scaffold";
+import {
+	blockTopic,
+	formatBlockSummary,
+	formatUnblockSummary,
+	unblockTopic,
+} from "../design/blockers";
 import { checkDocs, formatCheckDocsReport } from "../design/check-docs";
 import { decideTopic, formatDecideSummary } from "../design/decide";
+import {
+	acceptDocument,
+	formatDocStatusSummary,
+	reviewDocument,
+} from "../design/doc-status";
 import { changedPaths, outOfScopeDesignChanges } from "../design/gate";
 import { writeHandoff } from "../design/handoff";
 import {
@@ -29,6 +40,12 @@ import {
 } from "../design/ledger";
 import { ensureTopicNote, parseOpenQuestions } from "../design/notes";
 import { formatReqSummary, recordRequirement } from "../design/req";
+import {
+	formatNoResumeMessage,
+	formatResumeNotice,
+	resolveResumeTopic,
+	type ResumeSource,
+} from "../design/resume";
 import { formatStateChange, setTopicState, STATE_STATUSES } from "../design/state";
 
 export const DESIGN_USAGE = [
@@ -71,12 +88,22 @@ export async function routeDesignCommand(
 			return cmdReq(rest, ctx);
 		case "adr":
 			return cmdAdr(rest, ctx);
+		case "review":
+			return cmdDocStatus(rest, "review", ctx);
+		case "accept":
+			return cmdDocStatus(rest, "accept", ctx);
 		case "start":
 			return cmdStart(rest, pi, ctx);
+		case "resume":
+			return cmdResume(pi, ctx);
 		case "state":
 			return cmdState(rest, ctx);
 		case "decide":
 			return cmdDecide(rest, ctx);
+		case "block":
+			return cmdBlock(rest, ctx);
+		case "unblock":
+			return cmdUnblock(rest, ctx);
 		case "park":
 			return cmdPark(rest, ctx);
 		case "check":
@@ -181,6 +208,54 @@ async function cmdAdr(args: readonly string[], ctx: ExtensionCommandContext): Pr
 	}
 }
 
+async function cmdDocStatus(
+	args: readonly string[],
+	action: "review" | "accept",
+	ctx: ExtensionCommandContext,
+): Promise<void> {
+	const rawPath = args[0] ?? "";
+	if (rawPath.length === 0) {
+		notify(ctx, `Usage: /forge design ${action} <path>`, "warning");
+		return;
+	}
+	try {
+		const result =
+			action === "review"
+				? reviewDocument(ctx.cwd, rawPath)
+				: acceptDocument(ctx.cwd, rawPath);
+		notify(ctx, formatDocStatusSummary(result), "info");
+	} catch (error) {
+		notifyCaught(ctx, error);
+	}
+}
+
+async function cmdBlock(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
+	const rawId = args[0] ?? "";
+	const rawBlocker = args[1] ?? "";
+	if (rawId.length === 0 || rawBlocker.length === 0) {
+		notify(ctx, "Usage: /forge design block <T-NNN> <blocker-id>", "warning");
+		return;
+	}
+	try {
+		notify(ctx, formatBlockSummary(blockTopic(ctx.cwd, rawId, rawBlocker)), "info");
+	} catch (error) {
+		notifyCaught(ctx, error);
+	}
+}
+
+async function cmdUnblock(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
+	const rawId = args[0] ?? "";
+	if (rawId.length === 0) {
+		notify(ctx, "Usage: /forge design unblock <T-NNN> [blocker-id]", "warning");
+		return;
+	}
+	try {
+		notify(ctx, formatUnblockSummary(unblockTopic(ctx.cwd, rawId, args[1])), "info");
+	} catch (error) {
+		notifyCaught(ctx, error);
+	}
+}
+
 async function cmdStart(
 	args: readonly string[],
 	pi: ExtensionAPI,
@@ -197,6 +272,26 @@ async function cmdStart(
 		notify(ctx, `forge design: unknown topic "${rawId}". Run /forge design list.`, "error");
 		return;
 	}
+	await startTopic(topic, topics, pi, ctx);
+}
+
+async function cmdResume(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
+	const topics = readTopics(ctx.cwd);
+	const candidate = resolveResumeTopic(ctx.cwd, topics);
+	if (candidate.topic === undefined || candidate.source === "none") {
+		notify(ctx, formatNoResumeMessage(), "info");
+		return;
+	}
+	await startTopic(candidate.topic, topics, pi, ctx, candidate.source);
+}
+
+async function startTopic(
+	topic: DesignTopic,
+	topics: readonly DesignTopic[],
+	pi: ExtensionAPI,
+	ctx: ExtensionCommandContext,
+	resumedFrom?: Exclude<ResumeSource, "none">,
+): Promise<void> {
 	if (topic.status === "done") {
 		const doneMessage = `forge design: ${topic.id} is done — add a new topic with /forge design new.`;
 		notify(ctx, doneMessage, "warning");
@@ -210,12 +305,15 @@ async function cmdStart(
 			[
 				`forge design: ${topic.id} is blocked — resolve its blockers first:`,
 				`  ${listed}`,
-				"Complete each blocker with /forge design done <T-NNN>, or remove it from",
-				"`Blocked by` in docs/design/topics.md after editing the ledger.",
+				"Complete each blocker with /forge design done <T-NNN>, or remove it with",
+				"/forge design unblock <T-NNN> <blocker-id>.",
 			].join("\n"),
 			"error",
 		);
 		return;
+	}
+	if (resumedFrom !== undefined) {
+		notify(ctx, formatResumeNotice(topic.id, resumedFrom), "info");
 	}
 	const note = ensureTopicNote(ctx.cwd, topic);
 	const links = topic.links.includes(note.path) ? topic.links : [...topic.links, note.path];

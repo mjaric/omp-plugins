@@ -33,13 +33,18 @@ status: draft
   `docs/design/topics.md`, `docs/design/HANDOFF.md`, and design topic notes
   `docs/design/T-NNN-*.md` (the ledger row is their status).
 
-Agents may write `draft`, `review`, or `proposed`. Only the user promotes a
-doc to `accepted`.
+Agents may write `draft`, or move a content draft to `review` with
+`/forge design review <path>`; only the user promotes a doc to `accepted`
+(content docs with `/forge design accept <path>` after `review`, ADRs with
+`/forge design decide <T-NNN> <ADR-ref>`). Never run `accept`/`decide` on your
+own.
 
 ## Rules
 
 - Requirements are normative; design notes are working state. Do not promote a
   draft requirement into `docs/requirements/` without the user's approval.
+  Content docs move `draft -> review` via `/forge design review <path>` and
+  `review -> accepted` only via the human-invoked `/forge design accept <path>`.
 - Decisions that constrain architecture, naming, or a public shape need an ADR
   with alternatives and reasons. Agents propose (`status: proposed`); only the
   user accepts (`status: accepted`). Never set `accepted` yourself.

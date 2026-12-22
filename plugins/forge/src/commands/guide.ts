@@ -50,13 +50,22 @@ DESIGN (before the spec — docs only)
                     file is demoted to draft because the new REQ is not accepted)
   design adr N title  scaffold docs/adr/NNNN-slug.md (status: proposed) + ADR
                     index row, reverse-index row, ledger link; status unchanged
+  design review <path>  set a content doc (vision/glossary/requirements) to
+                    status: review (draft -> review; agents may run this)
+  design accept <path>  human-invoked: accept a reviewed content doc
+                    (review -> accepted; draft refuses — review first)
   design start N    emit the design-session contract with its todo agenda;
                     never writes code — only files under docs/; refuses blocked
                     topics (resolve Blocked by first)
+  design resume     start the next focus from docs/design/HANDOFF.md, or the
+                    next unblocked ledger topic when HANDOFF.md is absent
   design state N s  set ledger status: captured|refining|needs-decision|parked|
                     ready-for-spec (no gate; done only via design done)
   design decide N A human-invoked: record an accepted ADR (frontmatter, ADR
                     index, reverse index, ledger link; needs-decision -> refining)
+  design block N B  add blocker B to topic N (rejects unknown/self/duplicate/
+                    done/cycles before writing)
+  design unblock N [B]  remove blocker B, or clear all blockers when B is omitted
   design park N     park the topic with its next step ("to be continued")
   design check      validate docs/ deterministically: status headers, REQ ids,
                     ADR index, relative links, AGENTS.md reverse index, ledger
@@ -69,9 +78,10 @@ DESIGN (before the spec — docs only)
                     check passes (no LLM)
   Status headers    content docs start with YAML frontmatter
                     status: draft|review|accepted; ADRs are proposed|accepted.
-                    Agents write draft/review/proposed; only the user accepts.
+                    Agents write draft/review/proposed (review via design review);
+                    only the user accepts (accept / design decide).
   One focus per session: a better/new direction is parked and starts in a new
-  session (/new, then /forge design start <next>).
+  session (/new, then /forge design resume or /forge design start <next>).
 
 TWO READINESS MODES (choose in .forge.toml)
   spec-upfront (default)   an issue needs a written ## Acceptance section.

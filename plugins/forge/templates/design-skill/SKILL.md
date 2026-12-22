@@ -28,11 +28,16 @@ current focus, capture it, park the current topic (`/forge design park`), and
 stop — the new focus starts in a **new session**. Never mix two topics in one
 session.
 
-**Blockers are enforced.** A topic with unresolved `Blocked by` entries (a
-referenced topic that is not `done`, or a missing reference) is refused by
-`/forge design start` and skipped by the suggested next (`nextFocus`). Resolve
-blockers first: complete each blocker with `/forge design done <T-NNN>`, or
-remove it from `Blocked by` after editing the ledger. `/forge design check`
+**Blockers are enforced and managed by command.** A topic with unresolved
+`Blocked by` entries (a referenced topic that is not `done`, or a missing
+reference) is refused by `/forge design start` and skipped by the suggested
+next (`nextFocus`). Add a blocker with
+`/forge design block <T-NNN> <blocker-id>` and remove one with
+`/forge design unblock <T-NNN> <blocker-id>` (or clear all with
+`/forge design unblock <T-NNN>`) instead of hand-editing the ledger. The
+commands reject unknown topics/blockers, self-blocks, duplicates, `done`
+blockers, and cycles before writing. Resolve blockers first: complete each
+blocker with `/forge design done <T-NNN>` or unblock it. `/forge design check`
 reports unknown blocker ids, self-blocks, and cycles.
 
 **Status edits go through the command.** Change a ledger row's status with
@@ -88,6 +93,13 @@ ask — do not silently widen scope.
   `status: review` for `docs/vision.md`, `docs/glossary.md`, and
   `docs/requirements/**/*.md`; ADRs use `status: proposed`. Never set
   `accepted` — only the user promotes a doc.
+- **Document review lifecycle.** Content docs move `draft -> review ->
+  accepted`. When a draft is complete, run `/forge design review <path>` to
+  set it to `review` (it refuses to demote an `accepted` doc). The human then
+  runs `/forge design accept <path>` (requires `review`; a `draft` refuses
+  with a pointer to `review`). ADRs are separate: `proposed` -> accepted via
+  the human-invoked `/forge design decide <T-NNN> <ADR-ref>`. Never run
+  `accept` or `decide` on your own initiative.
 - Answer the open questions from the topic note, citing the source you used
   (vision goal, ADR, existing REQ, repo code, or an explicit user statement).
   Mark anything new as a proposal until the user approves it.
@@ -167,6 +179,8 @@ If a criterion does not hold, go back to Refine (or park with the exact gap as
 4. `/forge design handoff <T-NNN>` — writes `docs/design/HANDOFF.md` with the
    next focus and the open-topic table. The docs-only gate runs first.
 5. End this session. In a **new session** (`/new`), start the next topic with
+   `/forge design resume` (reads the next focus from `docs/design/HANDOFF.md`,
+   falling back to the next unblocked ledger topic) or
    `/forge design start <T-NNN>`. Never start a second topic here, even if the
    new one looks better.
 
@@ -188,9 +202,14 @@ gate before decomposing.
 | `/forge design new <title>` | Adds a `captured` topic (`T-NNN`) — use for out-of-scope findings |
 | `/forge design req <T-NNN> <REQ-ID> "<statement>"` | Record one requirement definition: create/append `docs/requirements/<domain>.md` (`draft`; an `accepted` file is demoted to `draft`), upsert the reverse-index row, link the file from the topic |
 | `/forge design adr <T-NNN> <title>` | Scaffold `docs/adr/NNNN-<slug>.md` (`status: proposed`), append the ADR index row, upsert the reverse-index row, link the ADR from the topic (status unchanged) |
+| `/forge design review <path>` | Set a content doc (`docs/vision.md`, `docs/glossary.md`, `docs/requirements/**`) to `status: review` (`draft -> review`; idempotent; `accepted` refuses) |
+| `/forge design accept <path>` | **Human-invoked**: accept a reviewed content doc (`review -> accepted`; a `draft` refuses — run `review` first) |
 | `/forge design start <T-NNN>` | Emits this session's contract + `todo init` agenda; creates the note; refuses blocked topics |
+| `/forge design resume` | Start the next focus from `docs/design/HANDOFF.md` (next unblocked topic when missing); same behavior as `start` |
 | `/forge design state <T-NNN> <status>` | Set ledger status (`captured`, `refining`, `needs-decision`, `parked`, `ready-for-spec`); `done` points to `design done` |
 | `/forge design decide <T-NNN> <ADR-ref>` | **Human-invoked**: record ADR acceptance (ADR status, index, reverse index, ledger link, `needs-decision → refining`) |
+| `/forge design block <T-NNN> <blocker-id>` | Add a blocker to the topic (rejects unknown/self/duplicate/done blockers and cycles before writing) |
+| `/forge design unblock <T-NNN> [blocker-id]` | Remove one blocker, or clear all blockers when the id is omitted |
 | `/forge design park <T-NNN> [reason]` | Status `parked` + next step (to be continued) |
 | `/forge design check` | Deterministic docs check: status headers, REQ ids, ADR index, links, reverse index, ledger blockers |
 | `/forge design done <T-NNN>` | Docs-only + docs check gates, then status `done` |
@@ -210,8 +229,10 @@ project-specific corrections override this protocol.
   to a source or mark it as a proposal for the user.
 - Never accept an ADR or widen the frame on your own; the user decides. Never
   write `status: accepted` in any doc's frontmatter — only the user promotes a
-  doc. `/forge design decide` is human-invoked: run it only after explicit
-  human acceptance, never on your own initiative. Agents only produce
-  `draft`/`review` values (requirements via `/forge design req`) and
-  `proposed` ADRs (via `/forge design adr`); the human promotes.
+  doc. `/forge design accept <path>` and `/forge design decide <T-NNN>
+  <ADR-ref>` are human-invoked: run them only after explicit human acceptance,
+  never on your own initiative. Agents may run `/forge design review <path>`
+  for content docs and produce `draft`/`review` values (requirements via
+  `/forge design req`) and `proposed` ADRs (via `/forge design adr`); the human
+  promotes.
 - Never start, discuss, or complete two topics in one session.

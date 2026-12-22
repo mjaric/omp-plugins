@@ -53,7 +53,7 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
 /forge design start T-003                 # create note, refining, emit contract + todo agenda
 #   agent commits the agenda with `todo init`, then follows the design skill:
 #   Scope → Refine → Decide? (arch + ADR proposed) → Verify → Handoff
-/forge design req T-003 REQ-CORE-001 "Every core unit MUST ..."  # requirement → draft file + reverse index + ledger link
+/forge design req T-003 REQ-CORE-001 "Every core unit MUST ... (G1)"  # cites a vision goal → draft file + reverse index + ledger link
 /forge design adr T-003 "Project lifecycle model"               # proposed ADR scaffold → index + reverse index + ledger link
 /forge design review docs/requirements/core.md   # agent or human: draft -> review (content docs)
 /forge design accept docs/requirements/core.md   # human-invoked: review -> accepted
@@ -62,7 +62,7 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
 /forge design block T-003 T-001           # add a blocker (validates id/self/duplicate/done/cycles)
 /forge design unblock T-003 T-001         # remove one blocker, or omit the id to clear all
 /forge design park T-003 "waiting on T-001"   # to be continued
-/forge design check                       # deterministic docs check (headers, REQs, ADRs, links, reverse index, ledger blockers)
+/forge design check                       # deterministic docs check (headers, goals, REQs, glossary, slices, ADRs, links, reverse index, ledger blockers)
 /forge design done T-003                  # docs-only + docs check gates, then done
 /forge design handoff T-003               # docs-only + docs check gates, write docs/design/HANDOFF.md
 #   next session: /new, then /forge design resume   (or /forge design start <next>)
@@ -100,14 +100,21 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
   `docs/requirements/**`; `proposed` / `accepted` for ADRs). `review`/`accept`
   only rewrite the frontmatter status line and reject ADRs, role files, design
   notes, and missing/invalid docs without writing. `design check`
-  validates headers, `REQ-*` definitions/mentions, ADR numbering + index links,
-  relative links, the `docs/AGENTS.md` reverse index, and the design ledger
-  blockers deterministically; `done` and `handoff` refuse while it fails.
+  validates headers, goals (`G<n>` in `docs/vision.md`; every mention resolves,
+  every REQ definition line cites a defined goal), `REQ-*` definitions/mentions
+  (fenced code and HTML comments ignored), the glossary table (non-empty
+  Term/Definition, case-insensitive unique terms), implementation-guide slices,
+  ADR numbering + index links, relative links, the `docs/AGENTS.md` reverse
+  index, and the design ledger blockers deterministically; `done` and `handoff`
+  refuse while it fails.
 - **Deterministic scaffolds** — `/forge design req <T-NNN> <REQ-ID> <statement>`
+  validates that the statement cites at least one defined goal from
+  `docs/vision.md` and no undefined `G<n>` before writing; it
   creates/appends `docs/requirements/<domain>.md` (`status: draft`; an
   `accepted` file is demoted to `draft`), upserts the `docs/AGENTS.md`
   reverse-index row, and links the file from the topic; duplicate ids, invalid
-  ids, missing topics, and invalid frontmatter fail before any write.
+  ids, missing topics, missing goals, and invalid frontmatter fail before any
+  write.
   `/forge design adr <T-NNN> <title>` allocates the next `NNNN`, scaffolds
   `docs/adr/NNNN-<slug>.md` with `status: proposed` and the ADR template,
   appends the `docs/adr/README.md` index row, upserts the reverse-index row,
@@ -115,10 +122,13 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
   all preconditions before writing.
 - **Decompose readiness gate** — `/forge decompose <slice>` (by `T-NNN` or
   topic title slug) refuses before emitting the LLM prompt unless
-  `docs/design/topics.md` exists and parses, `/forge design check` passes, the
-  slice resolves to one unblocked `ready-for-spec`/`done` topic, every ADR and
-  requirement doc is `accepted`, and at least one `REQ-*` is defined under
-  `docs/requirements/`.
+  `docs/design/topics.md` exists and parses, `/forge design check` passes, and
+  the slice resolves to one unblocked `ready-for-spec`/`done` topic. Only
+  documents with frontmatter `status: accepted` are normative; non-accepted
+  ADR/requirement docs are reported as ignored pending decisions (never
+  errors) and no `REQ` is required — ADR-only and no-REQ topics may decompose.
+  The emit prompt instructs the decomposer to ignore non-accepted docs as
+  pending decisions.
 - **Context transfer** — `handoff` writes `docs/design/HANDOFF.md` (last focus,
   next step, next topic, open topics). In the next session `/forge design
   resume` starts the next focus named in `## Next session` (`/forge design
@@ -200,11 +210,11 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge dispatch <N>` | TS + orchestrator | Screen the issue, verify blockers, move card, emit the worker contract — main agent spawns one implementer subagent |
 | `/forge review <N>` | TS + orchestrator | Screen the issue and comments, emit the reviewer contract — main agent spawns one slow-role reviewer |
 | `/forge decide <N> <decision text>` | — | Record decision, close issue, report unblocked |
-| `/forge decompose <slice>` | LLM | Spec slice → GitHub issues; refuses unless the decompose readiness gate passes (topic `ready-for-spec`/`done` and unblocked, accepted REQs/ADRs, docs check ok) |
+| `/forge decompose <slice>` | LLM | Spec slice → GitHub issues; refuses unless the decompose readiness gate passes (topic `ready-for-spec`/`done` and unblocked, docs check ok); only `accepted` docs are normative, non-accepted docs are reported as ignored pending decisions |
 | `/forge split <N> [hint]` | LLM | One oversized issue → atomic children (one service / one activity sequence each); the parent stays open as a `tracker` blocked by every child and closes itself when they are Done |
 | `/forge design [list]` | TS | Pre-spec design sessions: show the mandatory topic ledger `docs/design/topics.md` + suggested next topic |
 | `/forge design new <title>` | TS | Add a `captured` topic (`T-NNN`) — also where out-of-scope findings go |
-| `/forge design req <T-NNN> <REQ-ID> <statement...>` | TS | Record a requirement definition: create/append `docs/requirements/<domain>.md` (`draft`; an `accepted` file is demoted to `draft`), upsert the reverse-index row, link the file from the topic |
+| `/forge design req <T-NNN> <REQ-ID> <statement...>` | TS | Record a requirement definition citing at least one goal defined in `docs/vision.md` (no undefined `G<n>`): create/append `docs/requirements/<domain>.md` (`draft`; an `accepted` file is demoted to `draft`), upsert the reverse-index row, link the file from the topic |
 | `/forge design adr <T-NNN> <title...>` | TS | Scaffold `docs/adr/NNNN-<slug>.md` (`status: proposed`), append the ADR index row, upsert the reverse-index row, link the ADR from the topic (status unchanged) |
 | `/forge design review <path>` | TS | Content doc (`docs/vision.md`, `docs/glossary.md`, `docs/requirements/**/*.md`): set `status: review` (`draft -> review`; idempotent; `accepted` refuses; rejects non-content paths/invalid frontmatter without writing) |
 | `/forge design accept <path>` | TS (human-invoked) | Content doc acceptance gate: requires `review`, sets `status: accepted`; `draft` refuses (run `review` first); idempotent when already accepted |
@@ -215,7 +225,7 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge design block <T-NNN> <blocker-id>` | TS | Add a blocker to the topic (rejects unknown topic/blocker, self-block, duplicate, `done` blocker, and cycles before writing) |
 | `/forge design unblock <T-NNN> [blocker-id]` | TS | Remove one blocker (error when absent), or clear all blockers when the id is omitted (no-op when none) |
 | `/forge design park <T-NNN> [reason]` | TS | Park the topic with its next step ("to be continued") |
-| `/forge design check` | TS | Deterministic docs check: status headers, REQ ids, ADR index, relative links, reverse index, ledger blockers |
+| `/forge design check` | TS | Deterministic docs check: status headers, goals + REQ→goal traces, REQ ids, glossary table, implementation-guide slices, ADR index, relative links, reverse index, ledger blockers |
 | `/forge design done <T-NNN>` | TS | Docs-only + docs check gates, then mark the topic `done` |
 | `/forge design handoff <T-NNN>` | TS | Docs-only + docs check gates, write `docs/design/HANDOFF.md` for the next session |
 | `/forge setup` | — | Interactive: discover boards owned by the repo's owner, detect fields, write `.forge.toml`, install skills and agents, scaffold `docs/` (vision, glossary, ADR index, AGENTS rules, implementation guide) + `.github/ISSUE_TEMPLATE/implementation-task.md`, and the design ledger; ownership enforced at runtime |
@@ -255,7 +265,10 @@ Setup copies three skill templates into `<repo>/.omp/skills/` — the project ow
   (including ledger blockers) do too. Content drafts move to `review` with
   `/forge design review <path>`; agents never set `status: accepted` — only
   the user promotes a doc via `/forge design accept <path>` or ADRs via the
-  human-invoked `/forge design decide`.
+  human-invoked `/forge design decide`. Requirements must cite defined goals
+  from `docs/vision.md` (`- G1 — ...`), and `/forge design check` validates
+  goals, the glossary table, and implementation-guide slices. `/forge decompose`
+  treats only `accepted` docs as normative and ignores pending drafts/proposals.
 - **`sdlc`** — one round per activation: `forge_sync` → `forge_plan` → dispatch up
   to 4 TDD workers via `task` (isolated worktrees) → review PRs via the forge
   `reviewer` agent (`@slow` role: reads code, runs tests, attacks acceptance
@@ -444,8 +457,8 @@ src/
 │   ├── notes.ts                # topic note skeleton + open-question parsing
 │   ├── agenda.ts               # todo init agenda + design-session contract
 │   ├── handoff.ts              # docs/design/HANDOFF.md writer
-│   ├── check-docs.ts           # deterministic docs check (status headers, REQ ids, ADRs, links, reverse index, ledger blockers)
-│   ├── readiness.ts            # decompose readiness gate: topic + accepted REQ/ADR docs + docs check
+│   ├── check-docs.ts           # deterministic docs check (headers, goals, REQ ids, glossary, slices, ADRs, links, reverse index, ledger blockers)
+│   ├── readiness.ts            # decompose readiness gate: ledger + docs check + topic; non-accepted docs reported ignored
 │   └── gate.ts                 # docs-only changed-path gate (git status --porcelain)
 ├── loop/                       # the loop seam (shared by commands and tools)
 │   ├── plan.ts                 # buildForgePlan: query-only round plan

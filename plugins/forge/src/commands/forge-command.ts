@@ -475,6 +475,9 @@ async function cmdDecompose(
 		`Decompose Slice ${slice} from the spec into GitHub issues on ${config.repo}.`,
 		"",
 		`Read the slice scope from your implementation guide and the spec reverse-index at \`${specIndex}\`.`,
+		"Only documents with frontmatter `status: accepted` are normative for this slice; " +
+			"`draft`/`review`/`proposed` documents are pending decisions and must be ignored " +
+			"(not turned into acceptance criteria).",
 		"Create issues using the `.github/ISSUE_TEMPLATE/implementation-task.md` format:",
 		`- Labels: \`impl\` + \`slice-${slice}\``,
 		"- Wire `--blocked-by` for dependencies",
@@ -489,7 +492,17 @@ async function cmdDecompose(
 		{ content: [{ type: "text", text: prompt }] },
 		{ triggerTurn: true, deliverAs: "nextTurn" },
 	);
-	if (ctx.hasUI) ctx.ui.notify(`forge decompose: emitted decompose prompt for Slice ${slice}.`, "info");
+	if (ctx.hasUI) {
+		const ignored =
+			gate.ignored.length === 0
+				? ""
+				: "\nIgnored non-accepted documents (pending decisions):\n" +
+					gate.ignored.map((entry) => `  - ${entry}`).join("\n");
+		ctx.ui.notify(
+			`forge decompose: emitted decompose prompt for Slice ${slice}.${ignored}`,
+			"info",
+		);
+	}
 }
 
 // --- /forge setup (interactive) ---

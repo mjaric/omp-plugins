@@ -2,10 +2,12 @@
  * Deterministic docs check — `/forge design check`.
  *
  * Validates the repo-owned `docs/` tree without an LLM: required files,
- * frontmatter status headers, `REQ-*` definition/mention integrity, ADR
- * numbering and index links, relative Markdown links, and the reverse index
- * in `docs/AGENTS.md`. `/forge design done` and `handoff` refuse to advance
- * while any check fails.
+ * frontmatter status headers, goals (`G<n>` definitions/mentions and
+ * REQ→goal citations), `REQ-*` definition/mention integrity, glossary table
+ * integrity, implementation-guide slices, ADR numbering and index links,
+ * relative Markdown links, and the reverse index in `docs/AGENTS.md`.
+ * Fenced code blocks and HTML comments are ignored for REQ/goal scans.
+ * `/forge design done` and `handoff` refuse to advance while any check fails.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -13,9 +15,11 @@ import { join, posix, relative } from "node:path";
 import { ADR_FILE_RE, ADR_INDEX_PATH, ADR_STATUSES } from "./adr";
 import { parseFrontmatterStatus } from "./frontmatter";
 import { listFilesRecursive } from "./fs";
-import { LEDGER_PATH, parseLedger, validateLedger } from "./ledger";
+import { LEDGER_PATH, normalizeTopicId, parseLedger, validateLedger } from "./ledger";
+import { isSeparatorCells, parseTableCells } from "./markdown-table";
 import {
 	AGENTS_PATH,
+	cleanCell,
 	parseReverseRows,
 	reverseIndexSection,
 	type ReverseIndexRow,
@@ -75,13 +79,120 @@ export const REQ_DOMAIN_RE = /^REQ-([A-Z0-9]+)-\d{3,}[a-z]?$/;
 const DEF_REQ_RE = new RegExp("`\\[(" + REQ_ID_SOURCE + ")\\]`", "g");
 const MENTION_REQ_RE = new RegExp("(?<![A-Za-z0-9_-])" + REQ_ID_SOURCE + "(?![A-Za-z0-9_-])", "g");
 
+export const VISION_PATH = "docs/vision.md";
+export const GLOSSARY_PATH = "docs/glossary.md";
+export const GUIDE_PATH = "docs/99-implementation-guide.md";
+
+const GOAL_DEF_RE = /^\s*(?:[-*]\s+|###\s+)\*{0,2}(G\d+)\b/;
+/** Goal mention token shape: `G<digits>` as a standalone word. */
+export const GOAL_MENTION_SOURCE = "G\\d+";
+export const GOAL_MENTION_RE = new RegExp(
+	"(?<![A-Za-z0-9_])" + GOAL_MENTION_SOURCE + "(?![A-Za-z0-9_])",
+	"g",
+);
+const TOPIC_ARG_RE = /^T-\d+$/i;
+const PLACEHOLDER_CELL_RE = /<[^>]+>|\bT-NNN\b/;
+
+interface ScannableLine {
+	line: number;
+	text: string;
+}
+
+interface FenceState {
+	char: string;
+	length: number;
+}
+
+function openingFence(line: string): FenceState | null {
+	const match = /^\s*(`{3,}|~{3,})/.exec(line);
+	if (match === null) return null;
+	const marker = match[1] ?? "";
+	return { char: marker[0] ?? "`", length: marker.length };
+}
+
+function isClosingFence(line: string, fence: FenceState): boolean {
+	const match = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+	if (match === null) return false;
+	const marker = match[1] ?? "";
+	return (marker[0] ?? "") === fence.char && marker.length >= fence.length;
+}
+
+function stripHtmlComments(line: string, state: { inComment: boolean }): string {
+	let text = line;
+	let visible = "";
+	while (text.length > 0) {
+		if (state.inComment) {
+			const end = text.indexOf("-->");
+			if (end === -1) return visible;
+			text = text.slice(end + 3);
+			state.inComment = false;
+			continue;
+		}
+		const start = text.indexOf("<!--");
+		if (start === -1) return visible + text;
+		visible += text.slice(0, start);
+		text = text.slice(start + 4);
+		state.inComment = true;
+	}
+	return visible;
+}
+
+/**
+ * Lines outside fenced code blocks with HTML comments stripped. Unclosed
+ * fences consume the rest of the document; original line numbers are kept.
+ */
+function scannableLines(markdown: string): ScannableLine[] {
+	const result: ScannableLine[] = [];
+	const comment = { inComment: false };
+	let fence: FenceState | null = null;
+	const lines = markdown.split("\n");
+	for (let index = 0; index < lines.length; index++) {
+		const raw = (lines[index] ?? "").replace(/\r$/, "");
+		if (fence !== null) {
+			if (isClosingFence(raw, fence)) fence = null;
+			continue;
+		}
+		const opening = openingFence(raw);
+		if (opening !== null) {
+			fence = opening;
+			continue;
+		}
+		result.push({ line: index + 1, text: stripHtmlComments(raw, comment) });
+	}
+	return result;
+}
+
 /** Requirement ids defined (`\`[REQ-...]\``) in a Markdown document. */
 export function definedReqIds(markdown: string): string[] {
 	const ids: string[] = [];
-	for (const line of markdown.split("\n")) {
-		for (const match of line.matchAll(DEF_REQ_RE)) ids.push(match[1] ?? "");
+	for (const { text } of scannableLines(markdown)) {
+		for (const match of text.matchAll(DEF_REQ_RE)) ids.push(match[1] ?? "");
 	}
 	return ids;
+}
+
+/** Goal tokens (`G<n>`) mentioned in a piece of text. */
+export function mentionedGoalIds(text: string): string[] {
+	return [...text.matchAll(GOAL_MENTION_RE)].map((match) => match[0]);
+}
+
+/** Goal ids defined as `- G1 — ...` bullets or `### G1 ...` headings. */
+export function definedGoalIds(markdown: string): string[] {
+	return collectGoalDefinitions(markdown).map((goal) => goal.id);
+}
+
+interface GoalDefinition {
+	id: string;
+	line: number;
+}
+
+function collectGoalDefinitions(markdown: string): GoalDefinition[] {
+	const goals: GoalDefinition[] = [];
+	for (const { line, text } of scannableLines(markdown)) {
+		const match = GOAL_DEF_RE.exec(text);
+		if (match?.[1] !== undefined) goals.push({ id: match[1], line });
+	}
+	return goals;
 }
 
 interface DocsSnapshot {
@@ -121,7 +232,7 @@ interface StatusRule {
 }
 
 function statusRuleFor(path: string): StatusRule | null {
-	if (path === "docs/vision.md" || path === "docs/glossary.md") {
+	if (path === VISION_PATH || path === GLOSSARY_PATH) {
 		return { statuses: CONTENT_STATUSES };
 	}
 	if (path.startsWith("docs/requirements/") && path.endsWith(".md")) {
@@ -132,7 +243,7 @@ function statusRuleFor(path: string): StatusRule | null {
 }
 
 function checkStatuses(snapshot: DocsSnapshot, errors: CheckDocsIssue[]): void {
-	const candidates = new Set<string>([...snapshot.paths, "docs/vision.md", "docs/glossary.md"]);
+	const candidates = new Set<string>([...snapshot.paths, VISION_PATH, GLOSSARY_PATH]);
 	for (const path of [...candidates].sort()) {
 		const rule = statusRuleFor(path);
 		if (rule === null || !exists(snapshot, path)) continue;
@@ -154,18 +265,47 @@ interface ReqDefinition {
 	line: number;
 }
 
+function collectGoals(snapshot: DocsSnapshot, errors: CheckDocsIssue[]): Set<string> {
+	const defined = new Set<string>();
+	const firstLines = new Map<string, number>();
+	if (!exists(snapshot, VISION_PATH)) return defined;
+	for (const goal of collectGoalDefinitions(readDoc(snapshot, VISION_PATH))) {
+		const first = firstLines.get(goal.id);
+		if (first !== undefined) {
+			const where = `${VISION_PATH}:${first}`;
+			errors.push(issue(VISION_PATH, `duplicate goal id ${goal.id} (first in ${where})`, goal.line));
+			continue;
+		}
+		firstLines.set(goal.id, goal.line);
+		defined.add(goal.id);
+	}
+	return defined;
+}
+
+function checkGoalMentions(
+	snapshot: DocsSnapshot,
+	goals: ReadonlySet<string>,
+	errors: CheckDocsIssue[],
+): void {
+	for (const path of snapshot.paths) {
+		for (const { line, text } of scannableLines(readDoc(snapshot, path))) {
+			for (const id of mentionedGoalIds(text)) {
+				if (!goals.has(id)) errors.push(issue(path, `undefined goal id ${id}`, line));
+			}
+		}
+	}
+}
+
 function collectReqDefinitions(
 	snapshot: DocsSnapshot,
+	goals: ReadonlySet<string>,
 	errors: CheckDocsIssue[],
 ): Map<string, ReqDefinition> {
 	const definitions = new Map<string, ReqDefinition>();
 	for (const path of snapshot.paths) {
-		const lines = readDoc(snapshot, path).split("\n");
-		for (let index = 0; index < lines.length; index++) {
-			const matches = (lines[index] ?? "").matchAll(DEF_REQ_RE);
-			for (const match of matches) {
+		for (const { line, text } of scannableLines(readDoc(snapshot, path))) {
+			for (const match of text.matchAll(DEF_REQ_RE)) {
 				const id = match[1] ?? "";
-				const line = index + 1;
 				const existing = definitions.get(id);
 				if (existing !== undefined) {
 					const where = `${existing.path}:${existing.line}`;
@@ -174,6 +314,10 @@ function collectReqDefinitions(
 				}
 				if (!path.startsWith("docs/requirements/")) {
 					errors.push(issue(path, `definition of ${id} must live under docs/requirements/`, line));
+				}
+				if (!mentionedGoalIds(text).some((goalId) => goals.has(goalId))) {
+					const message = `requirement ${id} must cite at least one defined goal (G<n>)`;
+					errors.push(issue(path, message, line));
 				}
 				definitions.set(id, { id, path, line });
 			}
@@ -188,15 +332,227 @@ function checkReqMentions(
 	errors: CheckDocsIssue[],
 ): void {
 	for (const path of snapshot.paths) {
-		const lines = readDoc(snapshot, path).split("\n");
-		for (let index = 0; index < lines.length; index++) {
-			for (const match of (lines[index] ?? "").matchAll(MENTION_REQ_RE)) {
+		for (const { line, text } of scannableLines(readDoc(snapshot, path))) {
+			for (const match of text.matchAll(MENTION_REQ_RE)) {
 				const id = match[0];
 				if (!definitions.has(id)) {
-					errors.push(issue(path, `undefined requirement id ${id}`, index + 1));
+					errors.push(issue(path, `undefined requirement id ${id}`, line));
 				}
 			}
 		}
+	}
+}
+
+function validateGlossaryRow(
+	cells: readonly string[],
+	line: number,
+	seen: Map<string, number>,
+	errors: CheckDocsIssue[],
+): void {
+	const term = cleanCell(cells[0] ?? "");
+	const definition = cleanCell(cells[1] ?? "");
+	if (term.length === 0) {
+		errors.push(issue(GLOSSARY_PATH, "glossary row has an empty Term", line));
+		return;
+	}
+	if (definition.length === 0) {
+		errors.push(issue(GLOSSARY_PATH, `glossary term "${term}" has an empty Definition`, line));
+	}
+	const key = term.toLowerCase();
+	const first = seen.get(key);
+	if (first !== undefined) {
+		const message = `duplicate glossary term "${term}" (first in ${GLOSSARY_PATH}:${first})`;
+		errors.push(issue(GLOSSARY_PATH, message, line));
+		return;
+	}
+	seen.set(key, line);
+}
+
+function checkGlossary(snapshot: DocsSnapshot, errors: CheckDocsIssue[]): void {
+	if (!exists(snapshot, GLOSSARY_PATH)) return;
+	const seen = new Map<string, number>();
+	let headerSeen = false;
+	for (const { line, text } of scannableLines(readDoc(snapshot, GLOSSARY_PATH))) {
+		const cells = parseTableCells(text);
+		if (cells === null) {
+			if (headerSeen) break;
+			continue;
+		}
+		if (isSeparatorCells(cells)) continue;
+		if (!headerSeen) {
+			const first = cleanCell(cells[0] ?? "").toLowerCase();
+			const second = cleanCell(cells[1] ?? "").toLowerCase();
+			headerSeen = first === "term" && second === "definition";
+			continue;
+		}
+		validateGlossaryRow(cells, line, seen, errors);
+	}
+}
+
+interface SliceColumns {
+	slice: number;
+	topic: number;
+	scope: number;
+	gate: number;
+}
+
+function sliceColumns(cells: readonly string[]): SliceColumns | null {
+	const byName = new Map<string, number>();
+	cells.forEach((cell, index) => byName.set(cleanCell(cell).toLowerCase(), index));
+	const slice = byName.get("slice");
+	const topic = byName.get("design topic");
+	const scope = byName.get("scope");
+	const gate = byName.get("gate");
+	if (slice === undefined || topic === undefined || scope === undefined || gate === undefined) {
+		return null;
+	}
+	return { slice, topic, scope, gate };
+}
+
+function slicesSection(markdown: string): ScannableLine[] {
+	const lines = scannableLines(markdown);
+	const start = lines.findIndex(({ text }) => /^##\s+slices\s*$/i.test(text.trim()));
+	if (start === -1) return [];
+	const result: ScannableLine[] = [];
+	for (let index = start + 1; index < lines.length; index++) {
+		const entry = lines[index];
+		if (entry === undefined) continue;
+		if (/^#{1,6}\s+/.test(entry.text.trim())) break;
+		result.push(entry);
+	}
+	return result;
+}
+
+type SliceLedger =
+	| { status: "missing" }
+	| { status: "invalid" }
+	| { status: "ok"; ids: Set<string> };
+
+function sliceLedger(snapshot: DocsSnapshot): SliceLedger {
+	if (!exists(snapshot, LEDGER_PATH)) return { status: "missing" };
+	try {
+		const topics = parseLedger(readDoc(snapshot, LEDGER_PATH));
+		return { status: "ok", ids: new Set(topics.map((topic) => topic.id)) };
+	} catch {
+		return { status: "invalid" };
+	}
+}
+
+interface SliceRow {
+	slice: string;
+	topic: string;
+	scope: string;
+	gate: string;
+	line: number;
+}
+
+function checkSliceTopic(
+	row: SliceRow,
+	label: string,
+	ledger: SliceLedger,
+	errors: CheckDocsIssue[],
+): void {
+	if (row.topic.length === 0) return;
+	if (!TOPIC_ARG_RE.test(row.topic)) {
+		const message = `${label} has invalid Design topic "${row.topic}" (expected T-NNN)`;
+		errors.push(issue(GUIDE_PATH, message, row.line));
+		return;
+	}
+	const id = normalizeTopicId(row.topic);
+	if (ledger.status === "missing") {
+		const message = `${label} references design topic ${id} but ${LEDGER_PATH} is missing`;
+		errors.push(issue(GUIDE_PATH, message, row.line));
+		return;
+	}
+	if (ledger.status === "invalid") return;
+	if (!ledger.ids.has(id)) {
+		errors.push(issue(GUIDE_PATH, `${label} references unknown design topic ${id}`, row.line));
+	}
+}
+
+function checkSliceScopeReqs(
+	row: SliceRow,
+	label: string,
+	definitions: Map<string, ReqDefinition>,
+	errors: CheckDocsIssue[],
+): void {
+	for (const match of row.scope.matchAll(MENTION_REQ_RE)) {
+		const id = match[0];
+		if (definitions.has(id)) continue;
+		const message = `${label} references undefined requirement id ${id}`;
+		errors.push(issue(GUIDE_PATH, message, row.line));
+	}
+}
+
+function validateSliceRow(
+	row: SliceRow,
+	ledger: SliceLedger,
+	definitions: Map<string, ReqDefinition>,
+	seen: Map<string, number>,
+	errors: CheckDocsIssue[],
+): void {
+	const label = row.slice.length > 0 ? `slice "${row.slice}"` : "implementation guide row";
+	if (row.slice.length === 0) {
+		errors.push(issue(GUIDE_PATH, "implementation guide row has an empty Slice", row.line));
+	}
+	if (row.topic.length === 0) {
+		errors.push(issue(GUIDE_PATH, `${label} has an empty Design topic`, row.line));
+	}
+	if (row.scope.length === 0) {
+		errors.push(issue(GUIDE_PATH, `${label} has an empty Scope`, row.line));
+	}
+	if (row.gate.length === 0) {
+		errors.push(issue(GUIDE_PATH, `${label} has an empty Gate`, row.line));
+	}
+	if (row.slice.length > 0) {
+		const key = row.slice.toLowerCase();
+		const first = seen.get(key);
+		if (first !== undefined) {
+			const message = `duplicate slice "${row.slice}" (first in ${GUIDE_PATH}:${first})`;
+			errors.push(issue(GUIDE_PATH, message, row.line));
+		} else {
+			seen.set(key, row.line);
+		}
+	}
+	checkSliceTopic(row, label, ledger, errors);
+	checkSliceScopeReqs(row, label, definitions, errors);
+}
+
+function parseSliceRow(cells: readonly string[], columns: SliceColumns, line: number): SliceRow {
+	return {
+		slice: cleanCell(cells[columns.slice] ?? ""),
+		topic: cleanCell(cells[columns.topic] ?? ""),
+		scope: cleanCell(cells[columns.scope] ?? ""),
+		gate: cleanCell(cells[columns.gate] ?? ""),
+		line,
+	};
+}
+
+function isPlaceholderSliceRow(row: SliceRow): boolean {
+	return [row.slice, row.topic, row.scope, row.gate].some((cell) =>
+		PLACEHOLDER_CELL_RE.test(cell),
+	);
+}
+
+function checkSlices(
+	snapshot: DocsSnapshot,
+	definitions: Map<string, ReqDefinition>,
+	errors: CheckDocsIssue[],
+): void {
+	if (!exists(snapshot, GUIDE_PATH)) return;
+	const ledger = sliceLedger(snapshot);
+	const seen = new Map<string, number>();
+	let columns: SliceColumns | null = null;
+	for (const { line, text } of slicesSection(readDoc(snapshot, GUIDE_PATH))) {
+		const cells = parseTableCells(text);
+		if (cells === null || isSeparatorCells(cells)) continue;
+		if (columns === null) {
+			columns = sliceColumns(cells);
+			continue;
+		}
+		const row = parseSliceRow(cells, columns, line);
+		if (isPlaceholderSliceRow(row)) continue;
+		validateSliceRow(row, ledger, definitions, seen, errors);
 	}
 }
 
@@ -259,18 +615,10 @@ function parseLinkTarget(raw: string): string {
 
 function extractLinks(markdown: string): LinkRef[] {
 	const links: LinkRef[] = [];
-	let inFence = false;
-	const lines = markdown.split("\n");
-	for (let index = 0; index < lines.length; index++) {
-		const line = lines[index] ?? "";
-		if (/^\s*(```|~~~)/.test(line)) {
-			inFence = !inFence;
-			continue;
-		}
-		if (inFence) continue;
-		for (const match of line.matchAll(/!?\[[^\]]*\]\(([^)]*)\)/g)) {
+	for (const { line, text } of scannableLines(markdown)) {
+		for (const match of text.matchAll(/!?\[[^\]]*\]\(([^)]*)\)/g)) {
 			const target = parseLinkTarget(match[1] ?? "");
-			if (target.length > 0) links.push({ target, line: index + 1 });
+			if (target.length > 0) links.push({ target, line });
 		}
 	}
 	return links;
@@ -420,8 +768,12 @@ export function checkDocs(cwd: string, fs: CheckDocsFs = realFs): CheckDocsRepor
 	checkRequiredDocs(snapshot, errors);
 	checkLedger(snapshot, errors);
 	checkStatuses(snapshot, errors);
-	const definitions = collectReqDefinitions(snapshot, errors);
+	const goals = collectGoals(snapshot, errors);
+	checkGoalMentions(snapshot, goals, errors);
+	const definitions = collectReqDefinitions(snapshot, goals, errors);
 	checkReqMentions(snapshot, definitions, errors);
+	checkGlossary(snapshot, errors);
+	checkSlices(snapshot, definitions, errors);
 	const adrs = collectAdrFiles(snapshot, errors);
 	checkAdrIndexLinks(snapshot, adrs.files, errors);
 	checkLinks(snapshot, errors);

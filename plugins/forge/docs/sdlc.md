@@ -220,7 +220,7 @@ else.
 | **Docs-only gate** | Forge core (rule) | `/forge design done` and `handoff` refuse while `git status --porcelain` shows any path outside `docs/` |
 | **Focus gate** | Design skill | One topic per session: out-of-scope findings go to the ledger; a better direction is parked and starts in a new session |
 | **ADR acceptance gate** | **Human** | Agents draft options and ADRs with `status: proposed`; only the human marks an ADR accepted (recorded via the human-invoked `/forge design decide`) or promotes a draft requirement |
-| **Decompose readiness gate** | Forge core (`checkDecomposeReadiness`) | `/forge decompose <slice>` refuses before emitting the LLM prompt unless `docs/design/topics.md` exists and parses, `/forge design check` passes, the slice resolves to one unblocked `ready-for-spec`/`done` topic, every ADR and requirement doc is `accepted`, and at least one `REQ` is defined under `docs/requirements/` |
+| **Decompose readiness gate** | Forge core (`checkDecomposeReadiness`) | `/forge decompose <slice>` refuses before emitting the LLM prompt unless `docs/design/topics.md` exists and parses, `/forge design check` passes, and the slice resolves to one unblocked `ready-for-spec`/`done` topic. Only documents with frontmatter `status: accepted` are normative; non-accepted ADR/requirement docs are reported as ignored pending decisions, never errors, and no REQ definition is required (ADR-only/no-REQ topics may decompose) |
 | **Promotion gate** | Forge core (rule) | Nothing reaches Ready without zero open blockers and a written acceptance section |
 | **Dispatch gate** | Forge core (rule) | Only Ready, unblocked issues are dispatched; refusal is silent-proof (board untouched) |
 | **Review-visibility gate** | Forge core (rule) | An In progress issue with a linked green-CI PR moves to In review and its draft PR is undrafted; forge never merges |
@@ -283,7 +283,9 @@ file, ADR index, reverse index and ledger link; the human's explicit `accepted`
 decision is recorded by the human-invoked `/forge design decide`, which also
 updates the ADR index, reverse index and ledger link), requirements are
 recorded deterministically with `/forge design req` (draft file, reverse index,
-ledger link; an `accepted` requirements file is demoted to `draft`), content
+ledger link; an `accepted` requirements file is demoted to `draft`; the
+statement must cite at least one goal defined in `docs/vision.md`, and every
+REQ definition line is checked for a defined goal citation), content
 docs move `draft -> review -> accepted` via `/forge design review <path>`
 (agent or human) and the human-invoked `/forge design accept <path>`, and
 out-of-scope findings are captured in the ledger. `Blocked by` is edited with
@@ -302,6 +304,9 @@ checklist is the contract forge parses), and creates board issues. The
 decompose readiness gate enforces this deterministically: the slice resolves to
 one unblocked ledger topic (by `T-NNN` or slugified title) and `/forge
 decompose` refuses before emitting its prompt unless the ledger
-`docs/design/topics.md` exists and parses, `/forge design check` passes, every
-ADR and requirement doc is `accepted`, and at least one `REQ` is defined under
-`docs/requirements/`.
+`docs/design/topics.md` exists and parses, `/forge design check` passes, and
+the topic is `ready-for-spec`/`done` and unblocked. Only documents with
+frontmatter `status: accepted` are normative; `draft`/`review`/`proposed`
+documents are ignored pending decisions (reported as ignored, never turned
+into acceptance criteria), and no REQ/ADR is required — ADR-only or no-REQ
+topics may decompose.

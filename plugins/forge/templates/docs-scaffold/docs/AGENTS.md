@@ -6,8 +6,8 @@ Read before editing anything in `docs/`.
 
 | Path | Role |
 | --- | --- |
-| `docs/vision.md` | goals (`G1..`), non-goals, success criteria — the scope frame |
-| `docs/glossary.md` | one term = one definition |
+| `docs/vision.md` | goals (`G<n>`, defined as `- G<n> — <text>` bullets), non-goals, success criteria — the scope frame |
+| `docs/glossary.md` | one term = one definition; validated table (`Term | Definition | Avoid`) |
 | `docs/adr/NNNN-*.md` | decisions; index in `docs/adr/README.md` |
 | `docs/design/topics.md` | design-topic ledger (`T-NNN`) — mandatory register |
 | `docs/design/T-NNN-*.md` | working note for one topic |
@@ -50,23 +50,43 @@ own.
   user accepts (`status: accepted`). Never set `accepted` yourself.
 - Every design session reads `docs/design/topics.md` first and records
   out-of-scope findings there instead of discussing them.
+- Goals live in `docs/vision.md` as `- G<n> — <text>` bullet lines (bold or
+  `###` headings are also recognized); canonical form is `- G<n> — <text>`.
+  Every `G<n>` mention in `docs/` must resolve to a defined goal, and every
+  requirement definition line must cite at least one defined goal (e.g.
+  `(G<n>)`). Goal ids are unique.
 - `/forge decompose <slice>` reads the slice row in
   `docs/99-implementation-guide.md` and the reverse index below; issues follow
-  `.github/ISSUE_TEMPLATE/implementation-task.md`.
+  `.github/ISSUE_TEMPLATE/implementation-task.md`. Only documents with
+  frontmatter `status: accepted` are normative for the slice; `draft`,
+  `review`, and `proposed` documents are pending decisions and are ignored
+  (never turned into acceptance criteria). Non-accepted docs are reported as
+  informational, not blocking, and no REQ/ADR is required to decompose.
+- Implementation-guide slices under `## Slices` are validated: concrete rows
+  need a unique slice name, non-empty Slice/Design topic/Scope/Gate cells, a
+  `T-NNN` Design topic present in the ledger, and every REQ id in Scope must
+  be defined. Placeholder rows containing `<...>` or literal `T-NNN` are
+  ignored; ADR-only scopes are allowed.
 - A design session never changes code or manifests — only files under `docs/`.
 - Terms used in docs must exist in `docs/glossary.md`; new terms are added there.
+  The glossary table is validated: each row needs a non-empty Term and
+  Definition, and terms are unique case-insensitively.
 - Keep cross-references as relative Markdown links; a moved or deleted doc
   updates every reference to it in the same change.
 - Requirement definitions live under `docs/requirements/` and use the form
-  `` `[REQ-<DOMAIN>-NNN]` ``; each id is unique and every `REQ-...` mention
-  cites a defined id. IDs are never renumbered.
-- `/forge design check` validates status headers, REQ ids, the ADR index,
-  relative links, and this reverse index deterministically; `/forge design done`
-  and `handoff` refuse while it reports errors.
+  `` `[REQ-<DOMAIN>-NNN]` ``; each id is unique, every `REQ-...` mention
+  cites a defined id, and each definition line cites at least one defined goal.
+  IDs are never renumbered.
+- `/forge design check` validates status headers, goals and REQ→goal traces,
+  REQ ids, the glossary table, implementation-guide slices, the ADR index,
+  relative links, this reverse index, and ledger blockers deterministically;
+  `/forge design done` and `handoff` refuse while it reports errors.
 - `/forge design req <T-NNN> <REQ-ID> <statement>` and `/forge design adr
   <T-NNN> <title>` keep the requirements/ADR files, the ADR index and this
-  reverse index in sync; adding a draft requirement to an `accepted`
-  requirements file demotes that file to `draft`.
+  reverse index in sync; `req` validates that the statement cites at least one
+  defined goal from `docs/vision.md` (and no undefined `G<n>`), and adding a
+  draft requirement to an `accepted` requirements file demotes that file to
+  `draft`.
 
 ## Reverse index
 

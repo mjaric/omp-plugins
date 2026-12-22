@@ -4,14 +4,16 @@ status: draft
 
 # 99 — Implementation guide
 
-Maps accepted requirements and ADRs to delivery slices. `/forge decompose <slice>`
+Maps settled design topics to delivery slices. `/forge decompose <slice>`
 reads this guide and the spec reverse index at `docs/AGENTS.md` to turn one
-slice into GitHub issues.
+slice into GitHub issues. Only documents with frontmatter `status: accepted`
+are normative for decomposition; `draft`/`review`/`proposed` documents are
+pending decisions and must be ignored.
 
 ## Overview
 
-Each slice corresponds to one accepted design topic in `docs/design/topics.md`
-whose requirements and ADRs are settled (`ready-for-spec` or `done`). A slice
+Each slice corresponds to one unblocked design topic in
+`docs/design/topics.md` with status `ready-for-spec` or `done`. A slice
 breaks into atomic issues using `.github/ISSUE_TEMPLATE/implementation-task.md`,
 labelled `impl` and `slice-<name>`, with `Blocked by #N` dependencies.
 
@@ -23,7 +25,11 @@ labelled `impl` and `slice-<name>`, with `Blocked by #N` dependencies.
 | --- | --- | --- | --- |
 | `<name>` | `T-NNN` | `REQ-<DOMAIN>-NNN` ids + files/crates in scope | `<gate command from .forge.toml>` |
 
-<!-- Add one row per delivery slice before running /forge decompose <slice>. -->
+<!-- Add one row per delivery slice before running /forge decompose <slice>.
+     /forge design check validates concrete rows (rows without <...> placeholders
+     or literal T-NNN): slice names are unique, Slice/Design topic/Scope/Gate are
+     non-empty, Design topic is a T-NNN in the ledger, and every REQ id in Scope
+     resolves to a definition. ADR-only scopes are allowed. -->
 
 ## Acceptance criteria template
 

@@ -53,13 +53,15 @@ export const DESIGN_USAGE = [
 	"",
 	"  list                        show the topic ledger (docs/design/topics.md)",
 	"  new <title>                 add a captured topic (allocates T-NNN)",
-	"  req <T-NNN> <REQ-ID> <text> record a requirement definition (file/reverse index/ledger)",
+	"  req <T-NNN> <REQ-ID> <text> record a requirement definition citing a goal " +
+		"(file/reverse index/ledger)",
 	"  adr <T-NNN> <title>         scaffold a proposed ADR (file/index/reverse index/ledger)",
 	"  start <T-NNN>               emit the design-session contract + todo agenda",
 	"  state <T-NNN> <status>      set ledger status (" + STATE_STATUSES.join("|") + ")",
 	"  decide <T-NNN> <ADR-ref>    record human ADR acceptance (status/index/ledger)",
 	"  park <T-NNN> [reason]       park the topic (to be continued)",
-	"  check                       validate docs/ headers, REQ ids, ADRs, links, reverse index",
+	"  check                       validate headers, goals, REQ ids, glossary, " +
+		"slices, ADRs, links, reverse index",
 	"  done <T-NNN>                close the topic (docs-only + docs check gates)",
 	"  handoff <T-NNN>             write docs/design/HANDOFF.md (docs-only + docs check gates)",
 ].join("\n");

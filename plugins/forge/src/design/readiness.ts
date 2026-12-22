@@ -3,8 +3,9 @@
  *
  * Deterministic (zero LLM): implementation tickets may only be emitted once
  * the slice resolves to one unblocked design topic in `ready-for-spec` or
- * `done`, the docs tree passes the deterministic check, and every ADR and
- * requirement document is `accepted`.
+ * `done` and the docs tree passes the deterministic check. Only documents with
+ * frontmatter `status: accepted` are normative; `draft`/`review`/`proposed`
+ * documents are pending decisions and are reported as ignored, never blocking.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -12,7 +13,6 @@ import { join } from "node:path";
 import { ADR_FILE_RE } from "./adr";
 import {
 	checkDocs,
-	definedReqIds,
 	formatCheckDocsIssue,
 	listDocsMarkdown,
 	type CheckDocsFs,
@@ -45,6 +45,8 @@ const MAX_DOCS_CHECK_ERRORS = 20;
 export interface DecomposeGateResult {
 	ok: boolean;
 	errors: string[];
+	/** Non-accepted ADR/requirement documents ignored as pending decisions. */
+	ignored: string[];
 	topic?: DesignTopic;
 }
 
@@ -164,39 +166,24 @@ function readinessTopicErrors(
 	return errors;
 }
 
-function adrStatusErrors(
-	cwd: string,
-	paths: readonly string[],
-	fs: CheckDocsFs,
-): string[] {
-	const errors: string[] = [];
+function ignoredDocuments(cwd: string, paths: readonly string[], fs: CheckDocsFs): string[] {
+	const ignored: string[] = [];
 	for (const path of paths) {
-		if (!ADR_FILE_RE.test(path)) continue;
+		const requirement = path.startsWith("docs/requirements/") && path.endsWith(".md");
+		if (!requirement && !ADR_FILE_RE.test(path)) continue;
 		const status = parseFrontmatterStatus(fs.read(join(cwd, path))).status ?? "missing";
 		if (status === "accepted") continue;
-		errors.push(`ADR ${path} is not accepted (status: ${status})`);
+		const label = requirement ? "requirement document" : "ADR";
+		ignored.push(`${label} ${path} (status: ${status})`);
 	}
-	return errors;
-}
-
-function requirementStatusErrors(
-	cwd: string,
-	paths: readonly string[],
-	fs: CheckDocsFs,
-): string[] {
-	const errors: string[] = [];
-	for (const path of paths) {
-		const status = parseFrontmatterStatus(fs.read(join(cwd, path))).status ?? "missing";
-		if (status === "accepted") continue;
-		errors.push(`requirement document ${path} is not accepted (status: ${status})`);
-	}
-	return errors;
+	return ignored;
 }
 
 /**
  * Check whether `/forge decompose <slice>` may emit implementation tickets.
- * Deterministic: ledger, docs check, topic resolution/status/blockers, and
- * accepted ADR/requirement documents.
+ * Deterministic: ledger, docs check, topic resolution/status/blockers. Only
+ * accepted ADR/requirement documents are normative; non-accepted ones are
+ * reported in `ignored`, not as errors.
  */
 export function checkDecomposeReadiness(
 	cwd: string,
@@ -204,7 +191,7 @@ export function checkDecomposeReadiness(
 	fs: CheckDocsFs = realFs,
 ): DecomposeGateResult {
 	const ledger = loadTopics(cwd, fs);
-	if (!ledger.ok) return { ok: false, errors: ledger.errors };
+	if (!ledger.ok) return { ok: false, errors: ledger.errors, ignored: [] };
 	if (slice.trim().length === 0) {
 		return {
 			ok: false,
@@ -212,37 +199,26 @@ export function checkDecomposeReadiness(
 				"empty slice argument — pass a design topic id (T-NNN) or title; " +
 					"run /forge decompose <T-NNN>",
 			],
+			ignored: [],
 		};
 	}
 
 	const report = checkDocs(cwd, fs);
 	if (!report.ok) {
-		return { ok: false, errors: [formatDocsCheckFailure(report.errors)] };
+		return { ok: false, errors: [formatDocsCheckFailure(report.errors)], ignored: [] };
 	}
 
 	const matches = resolveSliceTopic(ledger.topics, slice);
 	const topic = matches.length === 1 ? matches[0] : undefined;
 	if (topic === undefined) {
-		return { ok: false, errors: resolutionErrors(ledger.topics, slice, matches) };
+		return {
+			ok: false,
+			errors: resolutionErrors(ledger.topics, slice, matches),
+			ignored: [],
+		};
 	}
 
-	const paths = listDocsMarkdown(cwd, fs);
-	const requirementPaths = paths.filter(
-		(path) => path.startsWith("docs/requirements/") && path.endsWith(".md"),
-	);
-	const errors = [
-		...readinessTopicErrors(topic, ledger.topics),
-		...adrStatusErrors(cwd, paths, fs),
-		...requirementStatusErrors(cwd, requirementPaths, fs),
-	];
-	const hasReq = requirementPaths.some(
-		(path) => definedReqIds(fs.read(join(cwd, path))).length > 0,
-	);
-	if (!hasReq) {
-		errors.push(
-			"no REQ definitions under docs/requirements/ — promote at least one " +
-				"accepted requirement before decomposing",
-		);
-	}
-	return { ok: errors.length === 0, errors, topic };
+	const errors = readinessTopicErrors(topic, ledger.topics);
+	const ignored = ignoredDocuments(cwd, listDocsMarkdown(cwd, fs), fs);
+	return { ok: errors.length === 0, errors, ignored, topic };
 }

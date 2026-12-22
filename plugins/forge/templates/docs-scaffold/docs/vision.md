@@ -6,7 +6,8 @@ status: draft
 
 ## Goals
 
-<!-- G1, G2, ... — each goal is one sentence, testable or clearly bounded. -->
+<!-- Define each goal as one bullet line: - G1 — <one testable sentence>.
+     Requirements cite at least one goal id, e.g. `(G1)`. -->
 
 ## Non-goals
 

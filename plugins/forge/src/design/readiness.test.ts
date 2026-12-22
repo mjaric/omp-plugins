@@ -55,7 +55,15 @@ function validDocs(): Record<string, string> {
 			"| REQ-UI-001 | REQ | docs/requirements/ui.md |",
 			"",
 		].join("\n"),
-		"docs/vision.md": ["---", "status: accepted", "---", "# Vision"].join("\n"),
+		"docs/vision.md": [
+			"---",
+			"status: accepted",
+			"---",
+			"# Vision",
+			"",
+			"- G1 — The UI MUST render.",
+			"",
+		].join("\n"),
 		"docs/glossary.md": ["---", "status: accepted", "---", "# Glossary"].join("\n"),
 		"docs/adr/README.md": [
 			"# Architecture Decision Records",
@@ -77,7 +85,7 @@ function validDocs(): Record<string, string> {
 			"---",
 			"# UI requirements",
 			"",
-			"- `[REQ-UI-001]` The UI MUST render.",
+			"- `[REQ-UI-001]` The UI MUST render (G1).",
 			"",
 		].join("\n"),
 		"docs/design/topics.md": topicsLedger([
@@ -158,6 +166,7 @@ describe("checkDecomposeReadiness — ledger and docs check", () => {
 			"---",
 			"# Vision",
 			"[broken](nope.md)",
+			"- G1 — The UI MUST render.",
 			"",
 		].join("\n");
 		const result = run(docs({ "docs/vision.md": vision }));
@@ -172,7 +181,14 @@ describe("checkDecomposeReadiness — ledger and docs check", () => {
 			{ length: 25 },
 			(_, index) => `[broken ${index}](missing-${index}.md)`,
 		);
-		const vision = ["---", "status: accepted", "---", "# Vision", ...links].join("\n");
+		const vision = [
+			"---",
+			"status: accepted",
+			"---",
+			"# Vision",
+			...links,
+			"- G1 — The UI MUST render.",
+		].join("\n");
 		const result = run(docs({ "docs/vision.md": vision }));
 		expect(result.ok).toBe(false);
 		const text = errorText(result);
@@ -274,8 +290,8 @@ describe("checkDecomposeReadiness — topic readiness", () => {
 	});
 });
 
-describe("checkDecomposeReadiness — accepted documents", () => {
-	it("rejects a proposed ADR", () => {
+describe("checkDecomposeReadiness — non-accepted documents are ignored", () => {
+	it("allows a proposed ADR and reports it as ignored (not an error)", () => {
 		const files = validDocs();
 		files["docs/adr/0002-cache.md"] = [
 			"---",
@@ -295,13 +311,12 @@ describe("checkDecomposeReadiness — accepted documents", () => {
 		appendReverseRow(files, "| ADR-0002 | ADR | docs/adr/0002-cache.md |");
 
 		const result = run(files, "T-001");
-		expect(result.ok).toBe(false);
-		expect(errorText(result)).toContain(
-			"ADR docs/adr/0002-cache.md is not accepted (status: proposed)",
-		);
+		expect(result.ok).toBe(true);
+		expect(result.errors).toEqual([]);
+		expect(result.ignored).toEqual(["ADR docs/adr/0002-cache.md (status: proposed)"]);
 	});
 
-	it("rejects requirement documents that are not accepted", () => {
+	it("allows draft/review requirement documents and reports them as ignored", () => {
 		for (const status of ["draft", "review"]) {
 			const files = docs({
 				"docs/requirements/ui.md": [
@@ -310,20 +325,20 @@ describe("checkDecomposeReadiness — accepted documents", () => {
 					"---",
 					"# UI requirements",
 					"",
-					"- `[REQ-UI-001]` The UI MUST render.",
+					"- `[REQ-UI-001]` The UI MUST render (G1).",
 					"",
 				].join("\n"),
 			});
 			const result = run(files, "T-001");
-			expect(result.ok).toBe(false);
-			expect(errorText(result)).toContain(
-				`requirement document docs/requirements/ui.md is not accepted ` +
-					`(status: ${status})`,
-			);
+			expect(result.ok).toBe(true);
+			expect(result.errors).toEqual([]);
+			expect(result.ignored).toEqual([
+				`requirement document docs/requirements/ui.md (status: ${status})`,
+			]);
 		}
 	});
 
-	it("rejects a tree without any REQ definition", () => {
+	it("allows a tree without any REQ definition", () => {
 		const files = validDocs();
 		files["docs/requirements/ui.md"] = [
 			"---",
@@ -337,8 +352,28 @@ describe("checkDecomposeReadiness — accepted documents", () => {
 		);
 
 		const result = run(files, "T-001");
-		expect(result.ok).toBe(false);
-		expect(errorText(result)).toContain("no REQ definitions under docs/requirements/");
+		expect(result.ok).toBe(true);
+		expect(result.errors).toEqual([]);
+		expect(result.ignored).toEqual([]);
+	});
+
+	it("allows an ADR-only tree with no requirements files", () => {
+		const files = validDocs();
+		delete files["docs/requirements/ui.md"];
+		files["docs/AGENTS.md"] = [
+			"# docs/ — rules for agents",
+			"",
+			"## Reverse index",
+			"",
+			"| ID | Kind | Definition |",
+			"| --- | --- | --- |",
+			"| ADR-0001 | ADR | docs/adr/0001-scope.md |",
+			"",
+		].join("\n");
+		const result = run(files, "T-001");
+		expect(result.ok).toBe(true);
+		expect(result.errors).toEqual([]);
+		expect(result.ignored).toEqual([]);
 	});
 });
 

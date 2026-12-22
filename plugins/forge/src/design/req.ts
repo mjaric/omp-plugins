@@ -4,11 +4,21 @@
  * file (`docs/requirements/<domain>.md`), upserts the `docs/AGENTS.md`
  * reverse-index row, links the file from the ledger topic, and demotes an
  * `accepted` requirements file back to `draft` when a new draft requirement is
- * added. All validation runs before any write.
+ * added. The statement must cite at least one goal defined in
+ * `docs/vision.md` and no undefined `G<n>`. All validation runs before any
+ * write.
  */
 
 import { dirname, join, relative } from "node:path";
-import { CONTENT_STATUSES, definedReqIds, REQ_DOMAIN_RE, REQ_ID_RE } from "./check-docs";
+import {
+	CONTENT_STATUSES,
+	definedGoalIds,
+	definedReqIds,
+	mentionedGoalIds,
+	REQ_DOMAIN_RE,
+	REQ_ID_RE,
+	VISION_PATH,
+} from "./check-docs";
 import { parseFrontmatterStatus, replaceFrontmatterStatus } from "./frontmatter";
 import { designFs, readRequiredFile, type DesignFs } from "./fs";
 import { requireTopic, updateTopic, type DesignTopic } from "./ledger";
@@ -57,6 +67,29 @@ function assertReqIdUnused(cwd: string, reqId: string, fs: DesignFs): void {
 	for (const path of listRequirementPaths(cwd, fs)) {
 		const ids = definedReqIds(fs.read(join(cwd, path)));
 		if (ids.includes(reqId)) throw new Error(`${reqId} is already defined in ${path}`);
+	}
+}
+
+function validateStatementGoals(cwd: string, statement: string, fs: DesignFs): void {
+	const vision = readRequiredFile(
+		cwd,
+		VISION_PATH,
+		fs,
+		"add goals under docs/vision.md (or run /forge setup) first",
+	);
+	const defined = new Set(definedGoalIds(vision));
+	const mentions = [...new Set(mentionedGoalIds(statement))];
+	const undefinedGoals = mentions.filter((id) => !defined.has(id));
+	if (undefinedGoals.length > 0) {
+		throw new Error(
+			`requirement statement cites undefined goal id ${undefinedGoals.join(", ")} — ` +
+				`define it in ${VISION_PATH} first`,
+		);
+	}
+	if (mentions.length === 0) {
+		throw new Error(
+			`requirement statement must cite at least one goal from ${VISION_PATH} (e.g. "(G1)")`,
+		);
 	}
 }
 
@@ -131,6 +164,7 @@ export function recordRequirement(
 	const domain = parseReqDomain(reqId);
 	const statement = rawStatement.replace(/\s+/g, " ").trim();
 	if (statement.length === 0) throw new Error(`requirement ${reqId} statement is empty`);
+	validateStatementGoals(cwd, statement, fs);
 	const topic = requireTopic(cwd, rawTopicId, fs);
 	assertReqIdUnused(cwd, reqId, fs);
 	const reqPath = reqDocumentPath(domain);

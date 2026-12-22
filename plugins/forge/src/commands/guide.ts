@@ -44,7 +44,8 @@ THE LOOP (in order)
 DESIGN (before the spec — docs only)
   design [list]     show the mandatory topic ledger docs/design/topics.md
   design new <t>    add a captured topic (T-NNN) — also for out-of-scope findings
-  design req N ID text  record a requirement definition: creates/appends
+  design req N ID text  record a requirement definition citing at least one
+                    vision goal, e.g. (G1): creates/appends
                     docs/requirements/<domain>.md, updates the AGENTS.md reverse
                     index + ledger link (new/edited file is draft; an accepted
                     file is demoted to draft because the new REQ is not accepted)
@@ -67,15 +68,17 @@ DESIGN (before the spec — docs only)
                     done/cycles before writing)
   design unblock N [B]  remove blocker B, or clear all blockers when B is omitted
   design park N     park the topic with its next step ("to be continued")
-  design check      validate docs/ deterministically: status headers, REQ ids,
-                    ADR index, relative links, AGENTS.md reverse index, ledger
-                    blockers (unknown refs, self-blocks, cycles)
+  design check      validate docs/ deterministically: status headers, goals +
+                    REQ->goal traces, REQ ids, glossary table, implementation
+                    slices, ADR index, relative links, AGENTS.md reverse index,
+                    ledger blockers (unknown refs, self-blocks, cycles)
   design done N     close the topic (docs-only + docs check gates)
   design handoff N  write docs/design/HANDOFF.md (docs-only + docs check gates)
   design -> decompose  /forge decompose <T-NNN|title-slug> refuses before any
                     LLM work unless the topic is ready-for-spec|done and
-                    unblocked, every REQ and ADR doc is accepted, and design
-                    check passes (no LLM)
+                    unblocked and design check passes (no LLM). Only docs with
+                    status: accepted are normative; draft/review/proposed docs
+                    are ignored pending decisions (no REQ/ADR required)
   Status headers    content docs start with YAML frontmatter
                     status: draft|review|accepted; ADRs are proposed|accepted.
                     Agents write draft/review/proposed (review via design review);

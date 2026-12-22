@@ -74,19 +74,24 @@ Phases: `Scope` → `Refine` → `Decide` (only when the ledger status is
 
 Read `docs/AGENTS.md` (project rules for `docs/`), `docs/vision.md`
 (goals `G<n>`, non-goals), `docs/glossary.md`, the topic note, and every ADR /
-REQ the topic links. State the focus in one line: the topic id, its question,
-and which goals it serves. If the topic expands the frame (new goal), stop and
+REQ the topic links. Goals are defined as bullet lines `- G1 — <text>` (bold
+or `###` headings are also recognized); every `G<n>` mention must resolve to
+a defined goal. State the focus in one line: the topic id, its question, and
+which goals it serves. If the topic expands the frame (new goal), stop and
 ask — do not silently widen scope.
 
 ### 2. Refine
 
 - Draft requirement statements in the normative form:
-  `` `[REQ-<DOMAIN>-NNN]` Every … MUST … `` (RFC 2119 keywords). Propose new
-  ids; never renumber existing ones. Record each definition with
-  `/forge design req <T-NNN> <REQ-ID> "<statement>"` — it creates/appends
-  `docs/requirements/<domain>.md` (`status: draft`; an `accepted` file is
-  demoted to `draft`), upserts the `docs/AGENTS.md` reverse-index row, and adds
-  the file link to the topic. Each id has one definition site under
+  `` `[REQ-<DOMAIN>-NNN]` Every … MUST … (G<n>) `` (RFC 2119 keywords). Every
+  requirement MUST cite at least one goal id defined in `docs/vision.md`
+  (e.g. `(G1)`) and must not cite an undefined `G<n>`. Propose new ids; never
+  renumber existing ones. Record each definition with
+  `/forge design req <T-NNN> <REQ-ID> "<statement>"` — it validates the
+  statement's goal citations against `docs/vision.md` before writing, creates/
+  appends `docs/requirements/<domain>.md` (`status: draft`; an `accepted` file
+  is demoted to `draft`), upserts the `docs/AGENTS.md` reverse-index row, and
+  adds the file link to the topic. Each id has one definition site under
   `docs/requirements/`, a named verification, and one row in the reverse
   index.
 - Content docs carry a YAML frontmatter status header: `status: draft` or
@@ -103,7 +108,9 @@ ask — do not silently widen scope.
 - Answer the open questions from the topic note, citing the source you used
   (vision goal, ADR, existing REQ, repo code, or an explicit user statement).
   Mark anything new as a proposal until the user approves it.
-- Record terms in `docs/glossary.md` (one term = one definition).
+- Record terms in `docs/glossary.md` (one term = one definition). The table
+  (`Term | Definition | Avoid`) is validated: Term and Definition must be
+  non-empty and terms must be unique case-insensitively.
 - Write findings into the topic note (`## Requirements (draft)`,
   `## Open questions`, `## Decisions`, `## Out of scope / parked`). Promoted
   content goes to `docs/requirements/` only when the user approves it.
@@ -142,26 +149,30 @@ needs a decision, not a guess:
 
 Before closing, check every exit criterion and say which ones hold:
 
-1. **Scope** — every claim maps to a `G<n>` goal or a non-goal; no silent
-   frame expansion.
+1. **Scope** — every claim maps to a defined `G<n>` goal or a non-goal; no
+   silent frame expansion; goals follow the `- G1 — <text>` format and every
+   `G<n>` mention resolves.
 2. **Requirements** — each new/updated `REQ-*` has the normative form, one
-   definition site under `docs/requirements/`, and a verifiable statement; no
-   cited id is undefined.
+   definition site under `docs/requirements/`, a verifiable statement citing
+   at least one defined goal id, and no cited id is undefined.
 3. **Decisions** — every architecture/naming/public-shape choice has an
    accepted or proposed ADR with alternatives and reasons; every ADR file is
    linked from `docs/adr/README.md`.
 4. **Terms** — every term used in the changed docs exists in
-   `docs/glossary.md` (or was added).
+   `docs/glossary.md` (or was added) and the glossary table has non-empty
+   Term/Definition cells with case-insensitively unique terms.
 5. **Docs** — doc status headers are valid (`draft`/`review`/`accepted`;
    ADRs `proposed`/`accepted`), cross-references resolve, `docs/AGENTS.md`
-   stays accurate, and the reverse index lists every defined REQ and ADR with
-   an existing definition path.
+   stays accurate, the reverse index lists every defined REQ and ADR with an
+   existing definition path, and concrete `docs/99-implementation-guide.md`
+   slice rows name an existing `T-NNN`, non-empty scope/gate, and defined REQs.
 6. **Ledger** — the topic row has the correct status, next step, and links.
 7. **Allowed paths** — only design docs changed (`git status` shows nothing
    under `crates/`, `Cargo.toml`, `scripts/`, etc.).
 8. **Docs check** — run `/forge design check`; every check must pass
-   (deterministic: status headers, REQ ids, ADR index, relative links,
-   reverse index).
+   (deterministic: status headers, goals and REQ→goal traces, REQ ids,
+   glossary table, implementation-guide slices, ADR index, relative links,
+   reverse index, ledger blockers).
 
 If a criterion does not hold, go back to Refine (or park with the exact gap as
 `next_step`). If the topic is not finished in this session, park it:
@@ -186,10 +197,14 @@ If a criterion does not hold, go back to Refine (or park with the exact gap as
 
 Delivery handoff (next step): the delivery loop consumes a topic with
 `/forge decompose <T-NNN>` (or the topic title slug) only once the topic is
-`ready-for-spec` or `done`, it is unblocked, every `REQ`/ADR doc is `accepted`,
-and `/forge design check` passes. Otherwise `/forge decompose` refuses without
-emitting a prompt. `spec_index` stays `docs/AGENTS.md`. The delivery inputs are
-the slice row in `docs/99-implementation-guide.md` and the issue format
+`ready-for-spec` or `done`, it is unblocked, and `/forge design check` passes.
+Only documents with frontmatter `status: accepted` are normative for the
+slice; `draft`/`review`/`proposed` documents (including proposed ADRs) are
+pending decisions and are ignored (reported as informational), and no REQ or
+ADR is required — ADR-only or no-REQ topics may decompose. Otherwise
+`/forge decompose` refuses without emitting a prompt. `spec_index` stays
+`docs/AGENTS.md`. The delivery inputs are the slice row in
+`docs/99-implementation-guide.md` and the issue format
 `.github/ISSUE_TEMPLATE/implementation-task.md` (both scaffolded by `/forge
 setup`/`/forge update`); make sure the slice row names the topic, scope and
 gate before decomposing.
@@ -200,7 +215,7 @@ gate before decomposing.
 | --- | --- |
 | `/forge design` or `list` | Ledger grouped by status + suggested next topic |
 | `/forge design new <title>` | Adds a `captured` topic (`T-NNN`) — use for out-of-scope findings |
-| `/forge design req <T-NNN> <REQ-ID> "<statement>"` | Record one requirement definition: create/append `docs/requirements/<domain>.md` (`draft`; an `accepted` file is demoted to `draft`), upsert the reverse-index row, link the file from the topic |
+| `/forge design req <T-NNN> <REQ-ID> "<statement>"` | Record one requirement definition (statement must cite defined goal id(s) from `docs/vision.md`, e.g. `(G1)`): create/append `docs/requirements/<domain>.md` (`draft`; an `accepted` file is demoted to `draft`), upsert the reverse-index row, link the file from the topic |
 | `/forge design adr <T-NNN> <title>` | Scaffold `docs/adr/NNNN-<slug>.md` (`status: proposed`), append the ADR index row, upsert the reverse-index row, link the ADR from the topic (status unchanged) |
 | `/forge design review <path>` | Set a content doc (`docs/vision.md`, `docs/glossary.md`, `docs/requirements/**`) to `status: review` (`draft -> review`; idempotent; `accepted` refuses) |
 | `/forge design accept <path>` | **Human-invoked**: accept a reviewed content doc (`review -> accepted`; a `draft` refuses — run `review` first) |
@@ -211,7 +226,7 @@ gate before decomposing.
 | `/forge design block <T-NNN> <blocker-id>` | Add a blocker to the topic (rejects unknown/self/duplicate/done blockers and cycles before writing) |
 | `/forge design unblock <T-NNN> [blocker-id]` | Remove one blocker, or clear all blockers when the id is omitted |
 | `/forge design park <T-NNN> [reason]` | Status `parked` + next step (to be continued) |
-| `/forge design check` | Deterministic docs check: status headers, REQ ids, ADR index, links, reverse index, ledger blockers |
+| `/forge design check` | Deterministic docs check: status headers, goals + REQ→goal traces, REQ ids, glossary table, implementation-guide slices, ADR index, links, reverse index, ledger blockers |
 | `/forge design done <T-NNN>` | Docs-only + docs check gates, then status `done` |
 | `/forge design handoff <T-NNN>` | Docs-only + docs check gates, writes `docs/design/HANDOFF.md` |
 

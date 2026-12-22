@@ -438,7 +438,8 @@ function sliceLedger(snapshot: DocsSnapshot): SliceLedger {
 	}
 }
 
-interface SliceRow {
+/** One concrete row of the implementation-guide Slices table. */
+export interface ImplementationSliceRow {
 	slice: string;
 	topic: string;
 	scope: string;
@@ -446,8 +447,26 @@ interface SliceRow {
 	line: number;
 }
 
+/** Rows of the implementation-guide Slices table, placeholders excluded. */
+export function parseImplementationSlices(markdown: string): ImplementationSliceRow[] {
+	let columns: SliceColumns | null = null;
+	const rows: ImplementationSliceRow[] = [];
+	for (const { line, text } of slicesSection(markdown)) {
+		const cells = parseTableCells(text);
+		if (cells === null || isSeparatorCells(cells)) continue;
+		if (columns === null) {
+			columns = sliceColumns(cells);
+			continue;
+		}
+		const row = parseSliceRow(cells, columns, line);
+		if (isPlaceholderSliceRow(row)) continue;
+		rows.push(row);
+	}
+	return rows;
+}
+
 function checkSliceTopic(
-	row: SliceRow,
+	row: ImplementationSliceRow,
 	label: string,
 	ledger: SliceLedger,
 	errors: CheckDocsIssue[],
@@ -471,7 +490,7 @@ function checkSliceTopic(
 }
 
 function checkSliceScopeReqs(
-	row: SliceRow,
+	row: ImplementationSliceRow,
 	label: string,
 	definitions: Map<string, ReqDefinition>,
 	errors: CheckDocsIssue[],
@@ -485,7 +504,7 @@ function checkSliceScopeReqs(
 }
 
 function validateSliceRow(
-	row: SliceRow,
+	row: ImplementationSliceRow,
 	ledger: SliceLedger,
 	definitions: Map<string, ReqDefinition>,
 	seen: Map<string, number>,
@@ -518,7 +537,11 @@ function validateSliceRow(
 	checkSliceScopeReqs(row, label, definitions, errors);
 }
 
-function parseSliceRow(cells: readonly string[], columns: SliceColumns, line: number): SliceRow {
+function parseSliceRow(
+	cells: readonly string[],
+	columns: SliceColumns,
+	line: number,
+): ImplementationSliceRow {
 	return {
 		slice: cleanCell(cells[columns.slice] ?? ""),
 		topic: cleanCell(cells[columns.topic] ?? ""),
@@ -528,7 +551,7 @@ function parseSliceRow(cells: readonly string[], columns: SliceColumns, line: nu
 	};
 }
 
-function isPlaceholderSliceRow(row: SliceRow): boolean {
+function isPlaceholderSliceRow(row: ImplementationSliceRow): boolean {
 	return [row.slice, row.topic, row.scope, row.gate].some((cell) =>
 		PLACEHOLDER_CELL_RE.test(cell),
 	);
@@ -542,16 +565,7 @@ function checkSlices(
 	if (!exists(snapshot, GUIDE_PATH)) return;
 	const ledger = sliceLedger(snapshot);
 	const seen = new Map<string, number>();
-	let columns: SliceColumns | null = null;
-	for (const { line, text } of slicesSection(readDoc(snapshot, GUIDE_PATH))) {
-		const cells = parseTableCells(text);
-		if (cells === null || isSeparatorCells(cells)) continue;
-		if (columns === null) {
-			columns = sliceColumns(cells);
-			continue;
-		}
-		const row = parseSliceRow(cells, columns, line);
-		if (isPlaceholderSliceRow(row)) continue;
+	for (const row of parseImplementationSlices(readDoc(snapshot, GUIDE_PATH))) {
 		validateSliceRow(row, ledger, definitions, seen, errors);
 	}
 }

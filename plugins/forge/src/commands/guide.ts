@@ -19,13 +19,30 @@ THE LOOP (in order)
                implementation-task.md) + design ledger.
                Offers to add missing Status columns (confirmed); declining
                prints manual steps. Read its warnings: they name guessed columns.
+  labels       setup/update offer (confirmed) to create canonical labels:
+               impl, slice-<name> per concrete guide Slices row (whitespace
+               becomes -), and ready-for-agent/ready-for-human ONLY when
+               ready_label is set (so spec-upfront never flips to JIT).
+               Declining or no UI prints \`gh label create\` commands; 422/API
+               errors print manual commands. Existing labels are untouched.
+               Milestones must be named \`Slice N — <title>\` matching the guide
+               slices; setup/update print the convention + gh api example.
+  decompose N  LLM: slice -> issues; the main agent MUST create them through
+               the forge_create_issues tool (never ad-hoc gh issue create):
+               structured plan with slice from the guide row, milestone
+               \`Slice N — <title>\`, specReferences (REQ ids / docs/adr paths),
+               acceptance {reqId, test} per REQ, dependsOn earlier indexes.
+               The tool validates, renders the body, wires \`Blocked by #N\`,
+               appends .forge.toml gate lines, and requires labels
+               impl + slice-<slice> (run update to bootstrap).
   split N      one oversized issue -> atomic children (one service / one
                activity sequence each); parent stays open as a blocked tracker
                and closes automatically when all children are Done
   update       add missing skills/agents/docs scaffold (including the
-               implementation guide + issue template); for files you edited vs
-               the templates, asks per file whether to refresh (rules/ and
-               references/ untouched)
+               implementation guide + issue template), offer label bootstrap
+               (skipped with a note when GitHub auth is absent) and print
+               milestone guidance; for files you edited vs the templates, asks
+               per file whether to refresh (rules/ and references/ untouched)
   run          one round: sync + plan, then hand the round to the orchestrator
   trace        REQ <-> issue <-> named test traceability across the board:
                acceptance bullets like "- [ ] REQ-UI-001: verified by test_name"
@@ -132,8 +149,16 @@ TROUBLESHOOTING
                             failures get an agent fix suggestion per check
   issue stuck in Backlog    check "blocked by" links, then the readiness mode:
                             acceptance section, or the ready_label
+  missing labels            run /forge update (offers canonical labels), or
+                            create manually with the printed gh label create
+  missing milestone         milestones must be \`Slice N — <title>\` matching
+                            docs/99-implementation-guide.md; create with
+                            gh api repos/<repo>/milestones -f title='Slice 1 — ...'
   wrong gate after setup    setup detects Cargo.toml / bun.lock / package.json /
                             pyproject.toml / go.mod; edit gate if it guessed wrong
+  decompose fails           fix the reported validation (REQ/ADR refs, named
+                            tests, dependsOn earlier-only) or bootstrap labels
+                            with /forge update; never bypass forge_create_issues
 `;
 
 /** Show the guide. */

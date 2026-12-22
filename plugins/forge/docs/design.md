@@ -69,7 +69,8 @@ deterministically with `/forge design decide`; content docs move
 | `docs/requirements/` | Normative requirements (`REQ-<DOMAIN>-NNN`, RFC 2119), one domain file each; each definition line cites at least one defined goal id (e.g. `(G1)`); `/forge design req` validates goal citations, creates/appends the file (`status: draft`, an `accepted` file is demoted to `draft`), upserts the reverse-index row and ledger link | repo |
 | `docs/AGENTS.md` | Rules for maintaining `docs/`, including status headers, goal/REQ trace, glossary and slice validation, and the reverse index (`REQ-*` / `ADR-NNNN` → defining file); also the default `spec_index` read by `/forge decompose` | repo (scaffolded) |
 | `docs/99-implementation-guide.md` | Delivery slices: slice → design topic → scope → gate, acceptance-criteria and testing templates, shared gates and anti-patterns; the slice scope `/forge decompose <slice>` reads alongside `docs/AGENTS.md`. `check` validates concrete rows (unique slice, non-empty cells, `T-NNN` in ledger, defined scope `REQ`s) and ignores placeholder rows | repo (scaffolded by setup) |
-| `.github/ISSUE_TEMPLATE/implementation-task.md` | Issue format for decomposed slices (`impl` + `slice-<name>` labels, scope, spec references, `Blocked by #N`, `## Acceptance` with named tests + gate) | repo (scaffolded) |
+| `.github/ISSUE_TEMPLATE/implementation-task.md` | Issue format for decomposed slices (`impl` + `slice-<name>` labels, scope, spec references, `Blocked by #N`, `## Acceptance` with named tests + gate); `forge_create_issues` renders this body deterministically | repo (scaffolded) |
+| GitHub labels + milestones | Canonical labels bootstrapped by `/forge setup`/`/forge update` after confirmation: `impl`, `slice-<name>` per concrete guide slice row (whitespace → `-`), and `ready-for-agent`/`ready-for-human` only when `ready_label` is set (just-in-time). Milestones are owner-created and must match `Slice N — <title>` guide slices; setup/update print the guidance and `forge_create_issues` resolves the exact title | repo (GitHub) |
 | `.omp/skills/design/` | Installed skill protocol; project overrides live in `rules/*.md` | repo (installed by setup/update) |
 | omp `todo` list | The session agenda (phases/items); visible in the HUD | session only |
 
@@ -302,9 +303,11 @@ target-file frontmatter where applicable.
 | **Docs-only gate** | Forge core (`gate.ts`, `baseline.ts`) | Session-scoped: `start`/`resume` record already-dirty paths (`git status --porcelain`) as the session baseline; `done`, `handoff`, and `park` refuse when a path outside `docs/` (code, manifests, scripts) is *new since that baseline*. Files dirty before the session are ignored; without a baseline the whole working tree is checked. Path-level only: a file already dirty at start and edited further is not detected |
 | **Docs check gate** | Forge core (`checkDocs`) | Deterministic: required docs, frontmatter status headers, goals (unique ids, resolved mentions, REQ definition lines cite a defined goal), REQ definitions/mentions (fenced code and HTML comments ignored), glossary table integrity, implementation-guide slices, ADR numbering + index links, relative links, reverse index, design ledger blockers. `check` reports; `done`/`handoff` refuse while it fails |
 | **Decompose readiness gate** | Forge core (`checkDecomposeReadiness`) | `/forge decompose <slice>` refuses before emitting the LLM prompt unless `docs/design/topics.md` exists and parses, the docs check passes, and the slice resolves to one unblocked topic in `ready-for-spec`/`done` (by `T-NNN` or slugified title). Only documents with frontmatter `status: accepted` are normative; non-accepted ADR/requirement docs are reported as `ignored` informational notes, never errors, and no REQ definition is required (ADR-only and no-REQ topics may decompose) |
+| **Decompose creation gate** | Forge core (`validateIssueCreationPlan`, `forge_create_issues`) | `/forge decompose` issues are created only through the structured `forge_create_issues` tool, never ad-hoc `gh issue create`: non-empty issues with unique titles/scope, `specReferences` as defined `REQ-*` ids or existing repo-relative `docs/adr/*.md` paths, acceptance entries with valid defined REQ ids and named tests, and `dependsOn` earlier-only unique indexes. The tool checks `impl` + `slice-<slice>` labels and the `Slice N — <title>` milestone exist, renders the implementation-task body and gate lines, resolves blockers sequentially, and reports created issues |
 | **Focus gate** | Skill | One topic per session; out-of-scope findings go to the ledger; a new focus starts in a new session |
 | **Decision gate** | **Human** | Agents may draft options and `proposed` ADRs (`status: proposed`) and may move content drafts to `review` with `/forge design review <path>`; only the human sets content docs `accepted` (`/forge design accept <path>`, requires `review`) or ADRs `accepted` (`/forge design decide`) |
 | **Docs scaffold** | Forge core (setup/update) | Seeds `docs/vision.md`, `docs/glossary.md`, `docs/AGENTS.md` (rules + reverse index), `docs/adr/README.md`, `docs/99-implementation-guide.md`, `.github/ISSUE_TEMPLATE/implementation-task.md` and the ledger; never overwrites existing files |
+| **Label bootstrap** | Forge core (setup/update, confirmed) | Offers missing canonical labels (`impl`, `slice-<name>` per concrete guide slice row, and `ready-for-agent`/`ready-for-human` only when `ready_label` is configured — never flipping spec-upfront to just-in-time); declining or no UI prints `gh label create` commands; 422/API failures print manual commands. Prints milestone guidance (`Slice N — <title>` matching the guide slices) |
 
 Design does **not** enforce how implementation readiness is proven (spike,
 POC, prototype): that is project-specific. Put such rules in
@@ -333,10 +336,12 @@ hardcoding them in forge.
 | `/forge design handoff <T-NNN>` | TS | Session docs-only + docs check gates; writes `docs/design/HANDOFF.md`; suggests `/new` + next `start` |
 | `/forge design help` | TS | Usage summary |
 
-`/forge setup` installs the `design` skill, the docs scaffold and the ledger;
-`/forge update` adds anything missing and offers to refresh drifted installed
-files. The skill also reads `.omp/skills/design/rules/*.md` for project
-overrides.
+`/forge setup` installs the `design` skill, the docs scaffold and the ledger,
+and offers the canonical label bootstrap + prints milestone guidance;
+`/forge update` adds anything missing, offers the same label bootstrap
+(skipping with a note when GitHub auth is unavailable), prints milestone
+guidance, and offers to refresh drifted installed files. The skill also reads
+`.omp/skills/design/rules/*.md` for project overrides.
 
 ## 10. Fit with the rest of forge
 
@@ -361,9 +366,17 @@ ignored (pending decisions, never acceptance criteria) and no REQ definition
 is required. Delivery inputs come from the docs
 scaffold: the slice row in `docs/99-implementation-guide.md` (scope + gate) and
 the issue format `.github/ISSUE_TEMPLATE/implementation-task.md` (with its
-`## Acceptance` checklist parsed by forge). In the delivery loop `/forge trace`
-follows the same thread back: REQ ids in acceptance bullets map to their
-`docs/requirements/` definitions and named tests (``verified by `test_name` ``).
+`## Acceptance` checklist parsed by forge). The decompose prompt requires the
+LLM to create issues through the `forge_create_issues` tool, which validates
+the structured plan (REQ/ADR references, named tests, earlier-only
+`dependsOn`), checks the `impl` + `slice-<slice>` labels and the
+`Slice N — <title>` milestone, renders the template body with `Blocked by #N`,
+and appends the `.forge.toml` gate lines. Setup/update bootstrap the canonical
+labels (confirmed, manual `gh` commands on decline/no UI; ready-for-* labels
+only when `ready_label` is configured) and print milestone guidance. In the
+delivery loop `/forge trace` follows the same thread back: REQ ids in
+acceptance bullets map to their `docs/requirements/` definitions and named
+tests (``verified by `test_name` ``).
 
 Shared pieces: the `arch` agent template (options + ADR `proposed`), the
 content gate on GitHub text, `.omp/` asset installation and drift refresh,

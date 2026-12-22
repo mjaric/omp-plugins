@@ -5,10 +5,11 @@
  * operations reachable from inside a turn, so each is registered as a
  * tool over the shared loop modules:
  *
- *   forge_plan     — query-only round plan (read)
- *   forge_sync     — promote unblocked backlog + mark merged done (write)
- *   forge_dispatch — verify + move card, return the worker prompt (write)
- *   forge_review   — return the reviewer assignment for a PR/issue (read)
+ *   forge_plan           — query-only round plan (read)
+ *   forge_sync           — promote unblocked backlog + mark merged done (write)
+ *   forge_dispatch       — verify + move card, return the worker prompt (write)
+ *   forge_review         — return the reviewer assignment for a PR/issue (read)
+ *   forge_create_issues  — validate + create a decompose plan (write)
  *
  * All GitHub access stays in `src/github` + `src/loop`; tools never
  * fetch directly. Errors return `isError: true` with an actionable
@@ -19,10 +20,19 @@
  */
 
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { buildForgePlan, capDispatchable, formatForgePlan } from "./plan";
 import { dispatchIssue } from "./dispatch";
 import { syncBoard, formatSyncReport } from "./round";
 import { resolveForge } from "./resolve";
+import { collectDefinedRequirements } from "./trace";
+import {
+	createIssuesFromPlan,
+	formatIssueCreationReport,
+	type IssueCreationPlan,
+	type PlannedIssue,
+} from "./create-issues";
 import {
 	assembleReviewContract,
 	buildReviewerPrompt,
@@ -164,6 +174,85 @@ export function registerForgeTools(pi: ExtensionAPI): void {
 					contract: contractStr, reviewerPrompt: prompt,
 				},
 			};
+		},
+	});
+
+	const createIssuesParams = z.object({
+		slice: z.string().describe("Implementation guide slice name (from the Slices table)"),
+		milestone: z
+			.string()
+			.optional()
+			.describe("Milestone title (`Slice N — <title>`) to attach to every issue"),
+		issues: z.array(
+			z.object({
+				title: z.string().describe("Unique issue title"),
+				scope: z.string().describe("Exact scope and non-goals for this issue"),
+				specReferences: z
+					.array(z.string())
+					.describe("REQ ids and/or repo-relative docs/adr/*.md paths"),
+				acceptance: z
+					.array(z.object({ reqId: z.string(), test: z.string() }))
+					.describe("One entry per REQ id with the named test that verifies it"),
+				dependsOn: z
+					.array(z.number())
+					.optional()
+					.describe("Earlier issue indexes (0-based) this issue is blocked by"),
+				notes: z.string().optional(),
+			}),
+		),
+	});
+	pi.registerTool<typeof createIssuesParams>({
+		name: "forge_create_issues",
+		label: "Forge Create Issues",
+		description:
+			"Create GitHub issues from a structured decompose plan deterministically: validates " +
+			"REQ/ADR references and acceptance tests, ensures the `impl` and `slice-<slice>` " +
+			"labels exist, resolves the `Slice N — <title>` milestone, renders the " +
+			"implementation-task body with `Blocked by #N` from dependsOn indexes, and creates " +
+			"issues sequentially. Use this instead of ad-hoc `gh issue create` calls.",
+		approval: "write",
+		parameters: createIssuesParams,
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+			const resolved = resolveForge(ctx.cwd);
+			if (resolved.ok === false) {
+				return errorResult(`forge create issues: ${resolved.error}`);
+			}
+			const issues: PlannedIssue[] = params.issues.map((raw) => {
+				const issue: PlannedIssue = {
+					title: raw.title,
+					scope: raw.scope,
+					specReferences: raw.specReferences,
+					acceptance: raw.acceptance.map((entry) => ({
+						reqId: entry.reqId,
+						test: entry.test,
+					})),
+				};
+				if (raw.dependsOn !== undefined) issue.dependsOn = raw.dependsOn;
+				if (raw.notes !== undefined) issue.notes = raw.notes;
+				return issue;
+			});
+			const slice = params.slice.trim();
+			const plan: IssueCreationPlan = { slice, issues };
+			if (params.milestone !== undefined) plan.milestone = params.milestone;
+			try {
+				const report = await createIssuesFromPlan(
+					resolved.client,
+					resolved.config,
+					slice,
+					plan,
+					{
+						definedRequirements: collectDefinedRequirements(ctx.cwd),
+						fs: { exists: (path) => existsSync(join(ctx.cwd, path)) },
+					},
+				);
+				return {
+					content: [{ type: "text", text: formatIssueCreationReport(report) }],
+					details: report,
+				};
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return errorResult(`forge create issues: ${message}`);
+			}
 		},
 	});
 }

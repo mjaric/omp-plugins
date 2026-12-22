@@ -28,6 +28,7 @@ sessions benefit, and keep the user informed — progress, findings, blockers.
 | `forge_plan` | Round plan: dispatchable / reviewable / rework / promotable / blocked / needs-decision / milestones | No |
 | `forge_dispatch {issue}` | Verify unblocked, card → In progress, returns the worker prompt | Yes |
 | `forge_review {number}` | Acceptance review contract (includes human review feedback) for an issue/PR | No |
+| `forge_create_issues {slice, milestone?, issues}` | Validate a structured decompose plan, check `impl` + `slice-<slice>` labels and `Slice N — <title>` milestone, render the issue body, wire `Blocked by #N`, create issues sequentially | Yes |
 | `task` | Spawn implementer (`dev-rs`/`dev-ts`/`dev-react` — the contract names it), reviewer (`reviewer`, `@slow`) or architect (`arch`, `@slow`) subagents | Yes |
 | `hub` | Watch in-flight worker jobs (`wait`); route findings back (`send`) | — |
 
@@ -136,6 +137,30 @@ are three intersecting circles, not phases. Every round may feed back:
   verdicts those ids, the retrospect reads the trace.
 - The human is in the loop at three points: writing/refining the spec,
   deciding escalated questions, and the final code check + merge.
+
+## Decomposing a slice
+
+`/forge decompose <slice>` emits a prompt; when you execute it, create every
+issue through `forge_create_issues`, never ad-hoc `gh issue create` calls. Read
+the slice row in `docs/99-implementation-guide.md` and plan the structured
+payload:
+
+- `slice`: the Slice cell from the guide row (not the `T-NNN` argument)
+- `milestone`: `Slice N — <title>` matching the slice (resolved by exact title;
+  if missing, tell the owner the `gh api repos/<repo>/milestones` command from
+  `/forge update` guidance — do not invent a milestone)
+- `issues[]`: `title`, `scope`, `specReferences` (defined `REQ-*` ids and/or
+  repo-relative `docs/adr/*.md` paths), `acceptance` (one `{ reqId, test }`
+  entry per REQ id with the named test that verifies it), `dependsOn` (earlier
+  0-based indexes only; omit for roots), optional `notes`
+
+The tool validates the plan deterministically before any GitHub write, requires
+labels `impl` + `slice-<slice>` (if missing, the error carries `/forge update`
+and `gh label create` hints — run `/forge update` or have the owner bootstrap
+them), renders the `.github/ISSUE_TEMPLATE/implementation-task.md` body, wires
+`Blocked by #N` from `dependsOn`, appends the `.forge.toml` gate lines, and
+creates issues in order. Report the returned issue numbers, dependency graph,
+and root issues. No workers, no code, nothing promoted to Ready.
 
 ## Traceability
 

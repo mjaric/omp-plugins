@@ -46,7 +46,17 @@ import type { WorkerInfo } from "./kanban-model";
 import { syncBoard, formatSyncReport } from "../loop/round";
 import { installSkillTemplates, formatSkillInstallReport } from "../loop/install-skills";
 import { installAgentTemplates, formatAgentInstallReport, implementerAgent } from "../loop/install-agents";
-import { applyDrift, findDrift, formatDriftList } from "../loop/template-refresh";
+import {
+	applyDrift,
+	findDrift,
+	formatDriftList,
+	type DriftFile,
+} from "../loop/template-refresh";
+import {
+	formatMilestoneGuidance,
+	guideSliceNames,
+	offerLabelBootstrap,
+} from "../loop/bootstrap";
 import { cmdGuide } from "./guide";
 import { routeDesignCommand } from "./design-command";
 import { ensureLedger } from "../design/ledger";
@@ -272,15 +282,39 @@ async function cmdUpdate(ctx: ExtensionCommandContext): Promise<void> {
 	const docs = installDocsScaffold(templatesRoot, ctx.cwd);
 	const ledger = ensureLedger(ctx.cwd);
 	const drift = findDrift(templatesRoot, ctx.cwd);
-	if (!ctx.hasUI) return;
-	ctx.ui.notify(formatSkillInstallReport(skills), "info");
-	ctx.ui.notify(formatAgentInstallReport(agents), "info");
-	ctx.ui.notify(formatDocsScaffoldReport(docs), "info");
-	if (ledger.created) ctx.ui.notify(`forge update: created ${ledger.path}.`, "info");
-	if (drift.length === 0) {
-		ctx.ui.notify("forge update: installed files match the templates.", "info");
-		return;
+	if (ctx.hasUI) {
+		ctx.ui.notify(formatSkillInstallReport(skills), "info");
+		ctx.ui.notify(formatAgentInstallReport(agents), "info");
+		ctx.ui.notify(formatDocsScaffoldReport(docs), "info");
+		if (ledger.created) ctx.ui.notify(`forge update: created ${ledger.path}.`, "info");
+		if (drift.length === 0) {
+			ctx.ui.notify("forge update: installed files match the templates.", "info");
+		} else {
+			await refreshDrift(ctx, drift);
+		}
 	}
+
+	const client = getGitHubClient();
+	if (client === null) {
+		if (ctx.hasUI) {
+			ctx.ui.notify(
+				"forge update: GitHub auth not found — skipped label bootstrap (`gh auth login` or GH_TOKEN).",
+				"info",
+			);
+		}
+	} else {
+		await offerLabelBootstrap(client, config, ctx, "forge update");
+	}
+	ctx.ui.notify(
+		formatMilestoneGuidance(config.repo, guideSliceNames(ctx.cwd)),
+		"info",
+	);
+}
+
+async function refreshDrift(
+	ctx: ExtensionCommandContext,
+	drift: readonly DriftFile[],
+): Promise<void> {
 	ctx.ui.notify(formatDriftList(drift), "info");
 	const refreshed: string[] = [];
 	for (const file of drift) {
@@ -508,6 +542,7 @@ async function cmdDecompose(
 
 	const specIndex = config.specIndex ?? "docs/AGENTS.md";
 	const specPrefix = config.specIdPrefix ?? "REQ";
+	const gateText = config.gate.length > 0 ? config.gate.join(", ") : "(none configured)";
 
 	const prompt = [
 		`Decompose Slice ${slice} from the spec into GitHub issues on ${config.repo}.`,
@@ -516,12 +551,21 @@ async function cmdDecompose(
 		"Only documents with frontmatter `status: accepted` are normative for this slice; " +
 			"`draft`/`review`/`proposed` documents are pending decisions and must be ignored " +
 			"(not turned into acceptance criteria).",
-		"Create issues using the `.github/ISSUE_TEMPLATE/implementation-task.md` format:",
-		`- Labels: \`impl\` + \`slice-${slice}\``,
-		"- Wire `--blocked-by` for dependencies",
-		`- Complete acceptance criteria: one named test per \`${specPrefix}-*\` plus the gate:`,
-		`  ${config.gate.join(", ")}`,
-		"- Milestone: `Slice N — <title>`",
+		"",
+		"Plan the issues, then create ALL of them through the `forge_create_issues` tool — " +
+			"do NOT use ad-hoc `gh issue create` calls.",
+		"The tool validates the plan, renders the `.github/ISSUE_TEMPLATE/implementation-task.md` " +
+			"body, applies labels `impl` + `slice-<slice>` (bootstrap them with `/forge update` " +
+			"if missing), wires `Blocked by #N` from `dependsOn`, and appends the `.forge.toml` gate lines.",
+		"Structured plan fields:",
+		"- `slice`: the Slice cell from your implementation guide row (not the T-NNN argument)",
+		"- `milestone`: `Slice N — <title>` matching the slice (must already exist)",
+		"- `issues`: each with `title`, `scope`, `specReferences` (REQ ids and/or repo-relative " +
+			"`docs/adr/*.md` paths), `acceptance` (one `{ reqId, test }` entry per `" +
+			specPrefix +
+			"-*` REQ id with the named test that verifies it), and `dependsOn` " +
+			"(earlier issue indexes only, 0-based; omit for root issues)",
+		`- Complete acceptance criteria: one named test per \`${specPrefix}-*\` plus the gate: ${gateText}`,
 		"- No workers, no code, nothing promoted to Ready.",
 		"Report: issue numbers, dependency graph, root issues.",
 	].join("\n");
@@ -674,6 +718,13 @@ async function cmdSetup(args: string[], ctx: ExtensionCommandContext): Promise<v
 	// Offer board normalization: add the columns roles lack, or print how to
 	// do it manually. Declining leaves the board untouched (it may be shared).
 	const written = parseForgeToml(config.toml) as SingleProjectConfig;
+	await offerLabelBootstrap(client, written, ctx, "forge setup");
+	if (ctx.hasUI) {
+		ctx.ui.notify(
+			formatMilestoneGuidance(written.repo, guideSliceNames(cwd)),
+			"info",
+		);
+	}
 	await offerBoardNormalization(client, written, statusField, ctx, "forge setup");
 }
 

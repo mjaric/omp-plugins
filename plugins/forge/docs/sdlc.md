@@ -28,7 +28,7 @@ Design-loop roles, phases and state transitions live in
 | **Product owner** (human) | Human | Owns vision, goals/non-goals, and the spec; runs design sessions via `/forge design …`; accepts ADRs and promoted requirements; answers `needs-decision` issues; merges PRs; approves process changes | `docs/` frame, design ledger, decisions, `main` (via merge), process rules | Writes code in the loop |
 | **Design-session agent** (`design` skill, main session) | LLM agent | Runs one design topic (`T-NNN`) per session in docs only: commits the emitted `todo init` agenda, refines requirements, records open questions, parks out-of-scope findings in `docs/design/topics.md`, drafts ADR proposals via `arch`, verifies exit criteria, writes handoff | Design docs under `docs/` only | Writes code; mixes topics; accepts ADRs; skips the ledger (see [design.md](design.md)) |
 | **Orchestrator** (`sdlc` skill, lead agent) | LLM agent | Runs one round per activation: sync → plan → dispatch (≤4 workers) → review → report; never implements or reviews in-session — spawns subagents, steers their errors, retains durable insights (`retain`/`learn`), keeps the user informed; stops a round on milestone/idle/decision; repetition comes from `/loop` or the user | Board transitions via forge tools; spawns workers/reviewers | Writes code or reviews diffs itself; guesses past a decision; merges; calls `gh` for board logic; loops internally |
-| **Decomposer** (`/forge decompose`, `/forge split`) | LLM task | Turns a spec slice into GitHub issues with written acceptance criteria (test names) and blockers | Issues + acceptance checklists | Implementation |
+| **Decomposer** (`/forge decompose`, `/forge split`) | LLM task | Turns a spec slice into a structured plan and creates issues through the deterministic `forge_create_issues` tool (validated REQ/ADR references, acceptance named tests, labels/milestone checks, `Blocked by #N` wiring) | Issues + acceptance checklists via `forge_create_issues` | Implementation; ad-hoc `gh issue create` calls |
 | **Implementer** (`dev-rs`/`dev-ts`/`dev-react` by repo stack and labels; `task` when the agents are absent; isolated worktree) | LLM agent | TDD implementation of one atomic issue: failing tests first, gate passes, docs the change makes stale updated in the same PR, draft PR `Fixes #N`; every open question comes back as NEEDS-CLARIFICATION / NEEDS-DECISION / NEEDS-SPLIT instead of a guess | Own branch `impl/N-<title-slug>` only | Touches `main`; skips the gate; leaves docs stale; opens non-draft PRs; decides architecture |
 | **Architect** (`arch` agent, `@slow` role) | LLM agent | Refines spec/model on escalations: assesses the decision (2–3 options, tradeoffs, invariants, ADR draft) and lists ticket consequences | ADR drafts, refinement proposals | Edits code; accepts an ADR; decides for the user — the user always decides |
 | **Reviewer** (forge `reviewer` agent, `@slow` role) | LLM agent | Reads the code, runs the tests, checks the diff against the acceptance contract, gives a per-requirement verdict (satisfied / not / not verified, with evidence), attacks acceptance coverage (requirement behaviors the diff misses), checks docs vs implementation; reports findings by severity; never invents requirements | Nothing — read-only for source | Approves merges; edits code |
@@ -129,6 +129,17 @@ Notes:
   decompose time, unchecked until implemented, verified at review time.
   `/forge trace` rolls requirement ids and named tests up across the board
   (see [Traceability](#12-traceability)).
+- **Labels and milestones are bootstrapped deterministically.** `/forge setup`
+  and `/forge update` offer (confirmed) to create missing canonical labels:
+  `impl`, one `slice-<name>` per concrete implementation-guide slice row
+  (whitespace collapsed to `-`; placeholder/template rows ignored), and
+  `ready-for-agent`/`ready-for-human` only when `ready_label` is configured —
+  a spec-upfront repo is never silently flipped to just-in-time. Declining or
+  no UI prints `gh label create` commands; 422/API errors report manual
+  commands. Milestones are owner-created and must be `Slice N — <title>`
+  matching the guide slices; setup/update print the convention and a
+  `gh api repos/<repo>/milestones` example, and `forge_create_issues` resolves
+  the exact milestone title (erroring with guidance when missing).
 - **Readiness has two modes**, chosen by `ready_label` in `.forge.toml`:
   - *spec-upfront* (default): acceptance is written at decompose time and gates
     promotion. Suits a settled spec decomposed into slices.
@@ -223,6 +234,8 @@ else.
 | **Focus gate** | Design skill | One topic per session: out-of-scope findings go to the ledger; a better direction is parked and starts in a new session |
 | **ADR acceptance gate** | **Human** | Agents draft options and ADRs with `status: proposed`; only the human marks an ADR accepted (recorded via the human-invoked `/forge design decide`) or promotes a draft requirement |
 | **Decompose readiness gate** | Forge core (`checkDecomposeReadiness`) | `/forge decompose <slice>` refuses before emitting the LLM prompt unless `docs/design/topics.md` exists and parses, `/forge design check` passes, and the slice resolves to one unblocked `ready-for-spec`/`done` topic. Only documents with frontmatter `status: accepted` are normative; non-accepted ADR/requirement docs are reported as ignored pending decisions, never errors, and no REQ definition is required (ADR-only/no-REQ topics may decompose) |
+| **Decompose creation gate** | Forge core (`forge_create_issues`, `validateIssueCreationPlan`) | Issues come only from the structured tool, never ad-hoc `gh issue create`: non-empty issues with unique titles/scope, spec references as defined `REQ-*` ids or existing repo-relative `docs/adr/*.md` paths, acceptance entries with valid defined REQ ids and named tests, `dependsOn` earlier-only unique indexes; requires `impl` + `slice-<slice>` labels and the `Slice N — <title>` milestone, renders the implementation-task body with `Blocked by #N` and `.forge.toml` gate lines, creates sequentially, reports created issues |
+| **Label bootstrap** | Forge core (setup/update, confirmed) | Offers missing canonical labels (`impl`, `slice-<name>` per concrete guide slice row, ready-for-* only when `ready_label` is set), prints `gh label create` on decline/no UI and manual commands on 422/API errors, and prints `Slice N — <title>` milestone guidance |
 | **Promotion gate** | Forge core (rule) | Nothing reaches Ready without zero open blockers and a written acceptance section |
 | **Dispatch gate** | Forge core (rule) | Only Ready, unblocked issues are dispatched; refusal is silent-proof (board untouched) |
 | **Review-visibility gate** | Forge core (rule) | An In progress issue with a linked green-CI PR moves to In review and its draft PR is undrafted; forge never merges |
@@ -242,7 +255,9 @@ without leaving the model:
 - **Slash commands** (`/forge plan`, `/forge dispatch N`, `/forge review N`,
   `/forge sync`, `/forge decide N …`) — human-invoked.
 - **Agent tools** (`forge_plan`, `forge_sync`, `forge_dispatch`,
-  `forge_review`) — called mid-turn by the `sdlc` skill to run autonomously.
+  `forge_review`, `forge_create_issues`) — called mid-turn by the `sdlc` skill
+  to run autonomously; `forge_create_issues` is the only supported path for
+  `/forge decompose` issue creation.
 
 Organizational consequence: autonomy is a dial, not a mode. The owner can run
 the loop fully hands-off and still drop into any stage with a command.
@@ -267,7 +282,8 @@ stats). "No changes needed" is a valid outcome.
 
 ## 10. Cost model
 
-Mechanical work (board reads/writes, blocker checks, promotion, CI status, and
+Mechanical work (board reads/writes, blocker checks, promotion, CI status,
+label bootstrapping/milestone guidance, deterministic issue creation, and
 in the design loop: ledger rows, topic notes, contract/agenda, docs-only gate,
 handoff; and `/forge trace` requirement traceability) runs in plain TypeScript
 at zero LLM tokens. Tokens are spent only on
@@ -301,10 +317,15 @@ artifacts, topic state machine, transitions and gates:
 Handoff to this delivery loop: a topic whose requirements and ADRs are settled
 (`ready-for-spec`/`done`) becomes the scope for `/forge decompose <slice>`,
 which reads the slice scope from `docs/99-implementation-guide.md` and the spec
-reverse index (`docs/AGENTS.md` by default), formats issues per
-`.github/ISSUE_TEMPLATE/implementation-task.md` (its `## Acceptance`
-checklist is the contract forge parses), and creates board issues. The
-decompose readiness gate enforces this deterministically: the slice resolves to
+reverse index (`docs/AGENTS.md` by default), then creates issues through the
+`forge_create_issues` tool. The tool validates the structured plan, checks the
+`impl` + `slice-<slice>` labels and `Slice N — <title>` milestone, renders
+`.github/ISSUE_TEMPLATE/implementation-task.md` (its `## Acceptance` checklist
+is the contract forge parses) with `Blocked by #N` from earlier-only
+`dependsOn`, and appends the `.forge.toml` gate lines. Setup/update bootstrap
+the labels behind confirmation (manual `gh` commands on decline/no UI) and
+print milestone guidance. The decompose readiness gate enforces this
+deterministically: the slice resolves to
 one unblocked ledger topic (by `T-NNN` or slugified title) and `/forge
 decompose` refuses before emitting its prompt unless the ledger
 `docs/design/topics.md` exists and parses, `/forge design check` passes, and

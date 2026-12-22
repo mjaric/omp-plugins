@@ -136,6 +136,24 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
   errors) and no `REQ` is required — ADR-only and no-REQ topics may decompose.
   The emit prompt instructs the decomposer to ignore non-accepted docs as
   pending decisions.
+- **Deterministic issue creation** — `/forge decompose <slice>` emits a prompt
+  that requires the `forge_create_issues` agent tool, never ad-hoc
+  `gh issue create` calls. The tool validates the structured plan (REQ ids
+  defined in `docs/requirements/`, existing `docs/adr/*.md` references, a named
+  test per acceptance entry, `dependsOn` only earlier indexes), ensures the
+  `impl` + `slice-<slice>` labels and the `Slice N — <title>` milestone exist
+  (errors with `/forge update` / `gh` guidance otherwise), renders the
+  implementation-task body with `Blocked by #N` and `.forge.toml` gate lines,
+  and creates issues sequentially.
+- **Label + milestone bootstrap** — `/forge setup` and `/forge update` offer to
+  create missing canonical labels: `impl`, `slice-<name>` for every concrete
+  guide slice row (placeholder/template rows ignored; whitespace collapsed to
+  `-`), and `ready-for-agent`/`ready-for-human` ONLY when `.forge.toml` has
+  `ready_label` (so a spec-upfront repo is never silently flipped to
+  just-in-time). Apply requires confirmation; declining or no UI prints
+  `gh label create` commands, and 422/API errors are reported with manual
+  commands. Both commands also print milestone guidance: milestones must be
+  `Slice N — <title>` matching the guide slices.
 - **Context transfer** — `handoff` writes `docs/design/HANDOFF.md` (last focus,
   next step, next topic, open topics). In the next session `/forge design
   resume` starts the next focus named in `## Next session` (`/forge design
@@ -218,7 +236,7 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge dispatch <N>` | TS + orchestrator | Screen the issue, verify blockers, move card, emit the worker contract — main agent spawns one implementer subagent |
 | `/forge review <N>` | TS + orchestrator | Screen the issue and comments, emit the reviewer contract — main agent spawns one slow-role reviewer |
 | `/forge decide <N> <decision text>` | — | Record decision, close issue, report unblocked |
-| `/forge decompose <slice>` | LLM | Spec slice → GitHub issues; refuses unless the decompose readiness gate passes (topic `ready-for-spec`/`done` and unblocked, docs check ok); only `accepted` docs are normative, non-accepted docs are reported as ignored pending decisions |
+| `/forge decompose <slice>` | LLM | Spec slice → GitHub issues through the `forge_create_issues` tool (validated structured plan, labels/milestone checked, `Blocked by #N` + gate rendered); refuses unless the decompose readiness gate passes (topic `ready-for-spec`/`done` and unblocked, docs check ok); only `accepted` docs are normative, non-accepted docs are reported as ignored pending decisions |
 | `/forge split <N> [hint]` | LLM | One oversized issue → atomic children (one service / one activity sequence each); the parent stays open as a `tracker` blocked by every child and closes itself when they are Done |
 | `/forge design [list]` | TS | Pre-spec design sessions: show the mandatory topic ledger `docs/design/topics.md` + suggested next topic |
 | `/forge design new <title>` | TS | Add a `captured` topic (`T-NNN`) — also where out-of-scope findings go |
@@ -236,8 +254,8 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge design check` | TS | Deterministic docs check: status headers, goals + REQ→goal traces, REQ ids, glossary table, implementation-guide slices, ADR index, relative links, reverse index, ledger blockers |
 | `/forge design done <T-NNN>` | TS | Session docs-only + docs check gates, then mark the topic `done` |
 | `/forge design handoff <T-NNN>` | TS | Session docs-only + docs check gates, write `docs/design/HANDOFF.md` for the next session |
-| `/forge setup` | — | Interactive: discover boards owned by the repo's owner, detect fields, write `.forge.toml`, install skills and agents, scaffold `docs/` (vision, glossary, ADR index, AGENTS rules, implementation guide) + `.github/ISSUE_TEMPLATE/implementation-task.md`, and the design ledger; ownership enforced at runtime |
-| `/forge update` | — | Add missing skills/agents/docs scaffold into `.omp/`, `docs/` and `.github/ISSUE_TEMPLATE/`, ensure the design ledger; for installed files that differ from the templates, asks per file whether to refresh |
+| `/forge setup` | — | Interactive: discover boards owned by the repo's owner, detect fields, write `.forge.toml`, install skills and agents, scaffold `docs/` (vision, glossary, ADR index, AGENTS rules, implementation guide) + `.github/ISSUE_TEMPLATE/implementation-task.md`, and the design ledger; offers to create missing canonical labels (confirmed) and prints milestone guidance; ownership enforced at runtime |
+| `/forge update` | — | Add missing skills/agents/docs scaffold into `.omp/`, `docs/` and `.github/ISSUE_TEMPLATE/`, ensure the design ledger; for installed files that differ from the templates, asks per file whether to refresh; offers missing canonical labels (best-effort client) and prints milestone guidance |
 | `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards |
 | `/forge guide` | — | Short user manual: loop order, board rules, troubleshooting |
 | `/forge thinking-report` | — | Thinking-level telemetry analysis (requires `self_improvement`) |
@@ -254,6 +272,7 @@ release). `promote` is folded into `sync`.
 | `forge_sync` | write | Promote eligible backlog → Ready; green-CI In progress → In review (undraft PR); requested-changes In review → back to In progress (rework); merged In review → Done + cleanup of merged-PR worktrees/branches |
 | `forge_dispatch {issue}` | write | Verify unblocked, card → In progress, return worker prompt (branch `impl/N-<title-slug>`) |
 | `forge_review {number}` | read | Return the acceptance review contract for an issue/PR, including human review feedback (verdicts + comments) |
+| `forge_create_issues {slice, milestone?, issues}` | write | Validate a structured decompose plan (REQ/ADR references, acceptance with named tests, earlier-only `dependsOn`), ensure `impl` + `slice-<slice>` labels and the `Slice N — <title>` milestone exist, render the implementation-task body with `Blocked by #N` + `.forge.toml` gate lines, and create issues sequentially |
 
 `forge_plan` caps `dispatchable` at 4 workers (the loop's concurrency ceiling).
 
@@ -351,10 +370,11 @@ omp plugin link ./plugins/forge
 #   installs sdlc + design + retrospect skills and the agent templates,
 #   scaffolds docs/ (vision, glossary, ADR index, AGENTS rules, implementation guide)
 #   + .github/ISSUE_TEMPLATE/implementation-task.md + the design ledger,
+#   offers to create missing canonical labels, prints milestone guidance,
 #   and reports what it had to guess
 ```
 
-Setup decides three things and tells you about each:
+Setup decides these and tells you about each:
 
 - **Gate** — from the manifest: `Cargo.toml` → cargo, `bun.lock`/`bunfig.toml` → `bun test`,
   `package.json` → `npm test`, `pyproject.toml` → pytest, `go.mod` → go test. An unknown
@@ -364,9 +384,21 @@ Setup decides three things and tells you about each:
 - **Readiness mode** — if the repo already has a `ready-for-agent` label, setup writes
   `ready_label` (and `human_label` when present), selecting just-in-time refinement.
   Otherwise the spec-upfront acceptance gate stands.
+- **Labels** — setup/update offer (confirmed) to create the canonical labels: `impl`,
+  `slice-<name>` for each concrete row of the implementation guide Slices table
+  (whitespace becomes `-`), and `ready-for-agent`/`ready-for-human` only when
+  `ready_label` is set so spec-upfront repos are never flipped to just-in-time.
+  Declining or a no-UI run prints `gh label create` commands; 422/API errors are
+  reported with manual commands. Existing labels are never modified.
+- **Milestones** — milestones are owner-created and must be named
+  `Slice N — <title>` matching the guide slices; setup/update print the convention
+  and a `gh api repos/<repo>/milestones` example, and `forge_create_issues` resolves
+  the milestone by exact title.
 
 Already set up? `/forge update` adds anything newer (skills, agents, docs
-scaffold files, the design ledger) and shows what your edits mean: any
+scaffold files, the design ledger), offers the label bootstrap when GitHub auth
+is available (skips with a note otherwise), prints milestone guidance, and shows
+what your edits mean: any
 installed file that differs from its template is listed, and each one is
 refreshed only when you confirm. Declining keeps your copy; `rules/`,
 `references/` and existing `docs/` files are never touched.
@@ -477,6 +509,8 @@ src/
 ├── loop/                       # the loop seam (shared by commands and tools)
 │   ├── plan.ts                 # buildForgePlan: query-only round plan
 │   ├── trace.ts                # REQ ↔ issue ↔ named-test traceability (/forge trace)
+│   ├── bootstrap.ts            # canonical label planning/apply + milestone guidance (setup/update)
+│   ├── create-issues.ts        # deterministic decompose validation, body render, sequential issue creation
 │   ├── dispatch.ts             # dispatchIssue: verify + move card + worker prompt
 │   ├── round.ts                # syncBoard: promote + done (the mutation half)
 │   ├── resolve.ts              # client + config resolution (single/multi-project)

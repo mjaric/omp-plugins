@@ -2,23 +2,31 @@
 
 Business/organizational view of the forge-driven SDLC: who does what, who
 decides what, and where the hard gates are. The companion `README.md` covers
-installation and commands; this document covers **roles, authority, and flow**.
+installation and commands; [`design.md`](design.md) covers the pre-spec design
+loop; this document covers **roles, authority, and flow** of the delivery loop
+and how it connects to design.
 
 ## 1. Governance in one paragraph
 
-Forge turns a spec-driven repository into a self-driving delivery pipeline with
-a **human gate at the merge boundary**. Process rules (blockers, promotions,
-dispatch eligibility) are enforced deterministically in TypeScript — zero LLM
-involvement, zero tokens, fully auditable. Judgment work (decomposing specs,
-writing code, reviewing diffs, proposing process improvements) is delegated to
-LLM agents. The human keeps four exclusive powers: the spec, decisions,
-merges, and approval of process changes.
+Forge drives two loops around one repo: a **design loop** (pre-spec, docs only —
+topics from `docs/design/topics.md` become requirements and ADRs) and a
+**delivery loop** (spec slices become GitHub issues, PRs and board cards), with
+a **human gate at the merge boundary** and at every decision. Process rules
+(blockers, promotions, dispatch eligibility, the design ledger and docs-only
+gate) are enforced deterministically in TypeScript — zero LLM involvement, zero
+tokens, fully auditable. Judgment work (refining design topics, assessing
+options, decomposing specs, writing code, reviewing diffs, proposing process
+improvements) is delegated to LLM agents. The human keeps exclusive powers:
+the vision/spec, scope, decisions, merges, and approval of process changes.
+Design-loop roles, phases and state transitions live in
+[`design.md`](design.md).
 
 ## 2. Actors
 
 | Actor | Type | Responsibility | May change | Never does |
 |---|---|---|---|---|
-| **Product owner** (human) | Human | Owns the spec; answers `needs-decision` issues; merges PRs; approves process changes | Spec, decisions, `main` (via merge), process rules | Writes code in the loop |
+| **Product owner** (human) | Human | Owns vision, goals/non-goals, and the spec; runs design sessions via `/forge design …`; accepts ADRs and promoted requirements; answers `needs-decision` issues; merges PRs; approves process changes | `docs/` frame, design ledger, decisions, `main` (via merge), process rules | Writes code in the loop |
+| **Design-session agent** (`design` skill, main session) | LLM agent | Runs one design topic (`T-NNN`) per session in docs only: commits the emitted `todo init` agenda, refines requirements, records open questions, parks out-of-scope findings in `docs/design/topics.md`, drafts ADR proposals via `arch`, verifies exit criteria, writes handoff | Design docs under `docs/` only | Writes code; mixes topics; accepts ADRs; skips the ledger (see [design.md](design.md)) |
 | **Orchestrator** (`sdlc` skill, lead agent) | LLM agent | Runs one round per activation: sync → plan → dispatch (≤4 workers) → review → report; never implements or reviews in-session — spawns subagents, steers their errors, retains durable insights (`retain`/`learn`), keeps the user informed; stops a round on milestone/idle/decision; repetition comes from `/loop` or the user | Board transitions via forge tools; spawns workers/reviewers | Writes code or reviews diffs itself; guesses past a decision; merges; calls `gh` for board logic; loops internally |
 | **Decomposer** (`/forge decompose`, `/forge split`) | LLM task | Turns a spec slice into GitHub issues with written acceptance criteria (test names) and blockers | Issues + acceptance checklists | Implementation |
 | **Implementer** (`dev-rs`/`dev-ts`/`dev-react` by repo stack and labels; `task` when the agents are absent; isolated worktree) | LLM agent | TDD implementation of one atomic issue: failing tests first, gate passes, docs the change makes stale updated in the same PR, draft PR `Fixes #N`; every open question comes back as NEEDS-CLARIFICATION / NEEDS-DECISION / NEEDS-SPLIT instead of a guess | Own branch `impl/N-<title-slug>` only | Touches `main`; skips the gate; leaves docs stale; opens non-draft PRs; decides architecture |
@@ -39,10 +47,18 @@ flowchart TD
     classDef core fill:#f3f4f6,stroke:#6b7280,stroke-width:2px,color:#374151;
     classDef agent fill:#dcfce7,stroke:#22c55e,stroke-width:2px,color:#166534;
 
+    subgraph Phase0 ["0. Pre-spec design (docs only) &nbsp;"]
+        TOPIC["🧓 /forge design start T-NNN"]
+        DSESS["🤖 Design session: scope → refine → decide? → verify → handoff"]
+        HAND["🔨 Handoff + new session"]
+        TOPIC --> DSESS --> HAND
+    end
+
     subgraph Phase1 ["1. Planning and preparation &nbsp;"]
         SPEC["🧓 Write spec slice"]
         DECOMP["🤖 Decomposer: spec to issues"]
         BOARD["🔨 Board state"]
+        HAND --> SPEC
         SPEC --> DECOMP --> BOARD
     end
 
@@ -81,9 +97,10 @@ flowchart TD
         APPROVE -->|rules, references, agents| ORCH
     end
 
-    %% Dodeljivanje klasa (boja i stilova) čvorovima
-    class SPEC,DECIDE,MERGE,APPROVE human
-    class DECOMP,ORCH,WORK,REV,RETRO agent
+    %% Assign classes (colors and styles) to nodes
+    class TOPIC,SPEC,DECIDE,MERGE,APPROVE human
+    class DSESS,DECOMP,ORCH,WORK,REV,RETRO agent
+    class HAND core
     class BOARD,PROMO,BLOCK,CI,SYNC core
 ```
 
@@ -198,6 +215,12 @@ else.
 
 | Gate | Owner | What it enforces |
 |---|---|---|
+| **Ledger gate** | Forge core (rule) | Every `/forge design` command ensures `docs/design/topics.md` exists; design work happens only on topics in the ledger |
+| **Agenda gate** | Design skill + contract | A design session's first action is committing the emitted `todo init` agenda (Scope → Refine → Decide? → Verify → Handoff) |
+| **Docs-only gate** | Forge core (rule) | `/forge design done` and `handoff` refuse while `git status --porcelain` shows any path outside `docs/` |
+| **Focus gate** | Design skill | One topic per session: out-of-scope findings go to the ledger; a better direction is parked and starts in a new session |
+| **ADR acceptance gate** | **Human** | Agents draft options and ADRs with `status: proposed`; only the human marks an ADR accepted (recorded via the human-invoked `/forge design decide`) or promotes a draft requirement |
+| **Decompose readiness gate** | Forge core (`checkDecomposeReadiness`) | `/forge decompose <slice>` refuses before emitting the LLM prompt unless `docs/design/topics.md` exists and parses, `/forge design check` passes, the slice resolves to one unblocked `ready-for-spec`/`done` topic, every ADR and requirement doc is `accepted`, and at least one `REQ` is defined under `docs/requirements/` |
 | **Promotion gate** | Forge core (rule) | Nothing reaches Ready without zero open blockers and a written acceptance section |
 | **Dispatch gate** | Forge core (rule) | Only Ready, unblocked issues are dispatched; refusal is silent-proof (board untouched) |
 | **Review-visibility gate** | Forge core (rule) | An In progress issue with a linked green-CI PR moves to In review and its draft PR is undrafted; forge never merges |
@@ -242,8 +265,36 @@ stats). "No changes needed" is a valid outcome.
 
 ## 10. Cost model
 
-Mechanical work (board reads/writes, blocker checks, promotion, CI status)
-runs in plain TypeScript at zero LLM tokens. Tokens are spent only on the four
-judgment tasks: decompose, dispatch (code writing), review, retrospective.
-This makes per-milestone cost predictable and proportional to genuine
-reasoning, not to process overhead.
+Mechanical work (board reads/writes, blocker checks, promotion, CI status, and
+in the design loop: ledger rows, topic notes, contract/agenda, docs-only gate,
+handoff) runs in plain TypeScript at zero LLM tokens. Tokens are spent only on
+judgment tasks: design refinement and `arch` option assessment, decompose,
+dispatch (code writing), review, retrospective. This makes cost predictable and
+proportional to genuine reasoning, not to process overhead.
+
+## 11. Pre-spec design loop
+
+Before a spec slice exists, work runs through `/forge design` sessions over the
+mandatory `docs/design/topics.md` ledger. One topic (`T-NNN`) per session, docs
+only: the emitted contract carries a `todo init` agenda (Scope → Refine →
+Decide? → Verify → Handoff), ledger status edits use `/forge design state`,
+decisions are ADRs (`proposed` by agents; the human's explicit `accepted`
+decision is recorded by the human-invoked `/forge design decide`, which also
+updates the ADR index, reverse index and ledger link), out-of-scope findings
+are captured in the ledger, and `Blocked by` is enforced (`start` refuses
+blocked topics; next focus skips them). `handoff` writes
+`docs/design/HANDOFF.md` for the next session. Full model, artifacts, topic
+state machine, transitions and gates: [`design.md`](design.md).
+
+Handoff to this delivery loop: a topic whose requirements and ADRs are settled
+(`ready-for-spec`/`done`) becomes the scope for `/forge decompose <slice>`,
+which reads the slice scope from `docs/99-implementation-guide.md` and the spec
+reverse index (`docs/AGENTS.md` by default), formats issues per
+`.github/ISSUE_TEMPLATE/implementation-task.md` (its `## Acceptance`
+checklist is the contract forge parses), and creates board issues. The
+decompose readiness gate enforces this deterministically: the slice resolves to
+one unblocked ledger topic (by `T-NNN` or slugified title) and `/forge
+decompose` refuses before emitting its prompt unless the ledger
+`docs/design/topics.md` exists and parses, `/forge design check` passes, every
+ADR and requirement doc is `accepted`, and at least one `REQ` is defined under
+`docs/requirements/`.

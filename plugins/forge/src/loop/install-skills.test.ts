@@ -11,14 +11,16 @@ afterEach(() => {
 	}
 });
 
-/** Create a fake templates root with both skill templates. */
+/** Create a fake templates root with every skill template. */
 function makeTemplatesRoot(): string {
 	const root = mkdtempSync(join(tmpdir(), "forge-templates-"));
 	cleanups.push(root);
 	mkdirSync(join(root, "sdlc-skill", "rules"), { recursive: true });
+	mkdirSync(join(root, "design-skill"), { recursive: true });
 	mkdirSync(join(root, "retrospect-skill"), { recursive: true });
 	writeFileSync(join(root, "sdlc-skill", "SKILL.md"), "# sdlc");
 	writeFileSync(join(root, "sdlc-skill", "rules", "README.md"), "# rules");
+	writeFileSync(join(root, "design-skill", "SKILL.md"), "# design");
 	writeFileSync(join(root, "retrospect-skill", "SKILL.md"), "# retrospect");
 	return root;
 }
@@ -30,14 +32,15 @@ function makeProject(): string {
 }
 
 describe("installSkillTemplates", () => {
-	it("copies both skills into .omp/skills", () => {
+	it("copies all skills into .omp/skills", () => {
 		const templates = makeTemplatesRoot();
 		const project = makeProject();
 
 		const report = installSkillTemplates(templates, project);
-		expect(report.installed.sort()).toEqual(["forge-retrospect", "sdlc"]);
+		expect(report.installed.sort()).toEqual(["design", "forge-retrospect", "sdlc"]);
 		expect(existsSync(join(project, ".omp", "skills", "sdlc", "SKILL.md"))).toBe(true);
 		expect(existsSync(join(project, ".omp", "skills", "sdlc", "rules", "README.md"))).toBe(true);
+		expect(existsSync(join(project, ".omp", "skills", "design", "SKILL.md"))).toBe(true);
 		expect(existsSync(join(project, ".omp", "skills", "forge-retrospect", "SKILL.md"))).toBe(true);
 	});
 
@@ -50,7 +53,7 @@ describe("installSkillTemplates", () => {
 		writeFileSync(join(skillDir, "SKILL.md"), "# user-edited");
 
 		const report = installSkillTemplates(templates, project);
-		expect(report.installed).toEqual(["forge-retrospect"]);
+		expect(report.installed.sort()).toEqual(["design", "forge-retrospect"]);
 		expect(report.skipped).toEqual(["sdlc"]);
 		expect(existsSync(join(skillDir, "SKILL.md"))).toBe(true);
 	});
@@ -59,7 +62,7 @@ describe("installSkillTemplates", () => {
 		const project = makeProject();
 		const report = installSkillTemplates(join(project, "no-such-dir"), project);
 		expect(report.installed).toEqual([]);
-		expect(report.skipped.sort()).toEqual(["forge-retrospect", "sdlc"]);
+		expect(report.skipped.sort()).toEqual(["design", "forge-retrospect", "sdlc"]);
 	});
 });
 

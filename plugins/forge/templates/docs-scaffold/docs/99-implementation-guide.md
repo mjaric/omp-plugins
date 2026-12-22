@@ -1,0 +1,60 @@
+---
+status: draft
+---
+
+# 99 — Implementation guide
+
+Maps accepted requirements and ADRs to delivery slices. `/forge decompose <slice>`
+reads this guide and the spec reverse index at `docs/AGENTS.md` to turn one
+slice into GitHub issues.
+
+## Overview
+
+Each slice corresponds to one accepted design topic in `docs/design/topics.md`
+whose requirements and ADRs are settled (`ready-for-spec` or `done`). A slice
+breaks into atomic issues using `.github/ISSUE_TEMPLATE/implementation-task.md`,
+labelled `impl` and `slice-<name>`, with `Blocked by #N` dependencies.
+
+<!-- Replace with how this project groups topics into slices and delivery order. -->
+
+## Slices
+
+| Slice | Design topic | Scope | Gate |
+| --- | --- | --- | --- |
+| `<name>` | `T-NNN` | `REQ-<DOMAIN>-NNN` ids + files/crates in scope | `<gate command from .forge.toml>` |
+
+<!-- Add one row per delivery slice before running /forge decompose <slice>. -->
+
+## Acceptance criteria template
+
+Each issue gets one checkbox per requirement, naming the test that verifies it,
+plus the gate command from `.forge.toml`:
+
+- [ ] `REQ-<DOMAIN>-NNN`: verified by `test_name`
+- [ ] Gate: `<gate command from .forge.toml>`
+
+## Testing strategy
+
+Keep strategy stack-neutral; adapt the tooling per stack:
+
+- Domain logic: fast pure tests, no I/O or framework; one test per requirement
+  behavior, including error paths.
+- Integration boundaries: exercise the real storage/transport seam with
+  deterministic fixtures; mock only external services and time.
+- UI: behavior tests through the public surface; no snapshot-only proofs.
+- Every acceptance criterion names a test that fails when the behavior is
+  removed.
+
+## Gates
+
+Gate commands live in `.forge.toml` (`gate = [...]`). A slice is not done
+until every gate command passes with zero warnings. Placeholder:
+
+- `<gate command from .forge.toml>`
+
+## Anti-patterns
+
+- Stubs, placeholders, mocks, or TODOs in place of working behavior.
+- Acceptance criteria without a named test.
+- Docs left stale by a change — update them in the same PR.
+- Oversized issues — split into atomic children with `/forge split`.

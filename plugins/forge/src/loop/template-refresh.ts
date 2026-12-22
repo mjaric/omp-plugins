@@ -39,6 +39,7 @@ export interface DriftFile {
 /** Bundled template dir → project skill dir name (mirrors install-skills). */
 const SKILL_TARGETS: Record<string, string> = {
   "sdlc-skill": "sdlc",
+  "design-skill": "design",
   "retrospect-skill": "forge-retrospect",
 };
 

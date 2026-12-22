@@ -10,6 +10,7 @@
  *   round     — sync board: promote unblocked → Ready, merged → Done
  *   promote   — find unblocked + acceptance-complete → move to Ready
  *   status    — one-liner per project (multi-repo)
+ *   design    — pre-spec design sessions over the docs/design ledger
  *   thinking-report — [v2] analyze thinking-level telemetry (requires self_improvement)
  *   retrospect      — [v2] milestone retrospective from GitHub + session history (requires self_improvement)
  */
@@ -40,6 +41,10 @@ import { installSkillTemplates, formatSkillInstallReport } from "../loop/install
 import { installAgentTemplates, formatAgentInstallReport, implementerAgent } from "../loop/install-agents";
 import { applyDrift, findDrift, formatDriftList } from "../loop/template-refresh";
 import { cmdGuide } from "./guide";
+import { routeDesignCommand } from "./design-command";
+import { ensureLedger } from "../design/ledger";
+import { checkDecomposeReadiness } from "../design/readiness";
+import { formatDocsScaffoldReport, installDocsScaffold } from "../loop/install-docs-scaffold";
 import { buildSetupConfig, describeSetup, detectGate, mapColumns } from "../config/setup-config";
 import { writeFileSync } from "node:fs";
 import {
@@ -84,6 +89,7 @@ export const USAGE = [
 	"Inspect          plan · board [filter] · overview",
 	"Act              sync · decide <N> <text>",
 	"Author           decompose <slice> · split <issue> [hint]",
+	"Design           design [list|new|start|park|check|done|handoff]  (pre-spec, docs only)",
 	"Hand off         dispatch <N> · review <N>",
 	"Opt-in           retrospect [--milestone N] · thinking-report",
 	"",
@@ -92,7 +98,7 @@ export const USAGE = [
 
 const KNOWN_SUBCOMMANDS = new Set([
 	"setup", "update", "board", "plan", "run", "decompose", "split", "dispatch", "review",
-	"decide", "sync", "overview", "guide",
+	"decide", "sync", "overview", "guide", "design",
 	"thinking-report", "retrospect", "doctor",
 	// Renamed; still accepted for one release.
 	"round", "status",
@@ -167,6 +173,7 @@ async function routeSubcommand(
 		case "retrospect":       return cmdRetrospect(args, pi, ctx);
 		case "doctor":           return cmdDoctor(args, pi, ctx);
 		case "guide":            return cmdGuide(ctx);
+		case "design":           return routeDesignCommand(args, pi, ctx);
 		default: return;
 	}
 }
@@ -254,10 +261,14 @@ async function cmdUpdate(ctx: ExtensionCommandContext): Promise<void> {
 	const templatesRoot = join(import.meta.dirname, "..", "..", "templates");
 	const skills = installSkillTemplates(templatesRoot, ctx.cwd);
 	const agents = installAgentTemplates(templatesRoot, ctx.cwd);
+	const docs = installDocsScaffold(templatesRoot, ctx.cwd);
+	const ledger = ensureLedger(ctx.cwd);
 	const drift = findDrift(templatesRoot, ctx.cwd);
 	if (!ctx.hasUI) return;
 	ctx.ui.notify(formatSkillInstallReport(skills), "info");
 	ctx.ui.notify(formatAgentInstallReport(agents), "info");
+	ctx.ui.notify(formatDocsScaffoldReport(docs), "info");
+	if (ledger.created) ctx.ui.notify(`forge update: created ${ledger.path}.`, "info");
 	if (drift.length === 0) {
 		ctx.ui.notify("forge update: installed files match the templates.", "info");
 		return;
@@ -437,7 +448,7 @@ async function cmdDecompose(
 	args: string[], pi: ExtensionAPI, ctx: ExtensionCommandContext,
 ): Promise<void> {
 	if (args.length < 1) {
-		if (ctx.hasUI) ctx.ui.notify("Usage: /forge decompose <slice-number>", "warning");
+		if (ctx.hasUI) ctx.ui.notify("Usage: /forge decompose <T-NNN|title-slug>", "warning");
 		return;
 	}
 
@@ -445,6 +456,17 @@ async function cmdDecompose(
 	const resolved = requireForge(ctx);
 	if (resolved === null) return;
 	const config = resolved.config;
+
+	const gate = checkDecomposeReadiness(ctx.cwd, slice);
+	if (!gate.ok) {
+		const lines = [
+			`forge decompose: not ready — Slice ${slice} cannot be decomposed yet.`,
+			...gate.errors.map((error) => `  ${error}`),
+			"Run /forge design check, then retry /forge decompose <T-NNN>.",
+		];
+		if (ctx.hasUI) ctx.ui.notify(lines.join("\n"), "error");
+		return;
+	}
 
 	const specIndex = config.specIndex ?? "docs/AGENTS.md";
 	const specPrefix = config.specIdPrefix ?? "REQ";
@@ -581,6 +603,8 @@ async function cmdSetup(args: string[], ctx: ExtensionCommandContext): Promise<v
 	const templatesRoot = join(import.meta.dirname, "..", "..", "templates");
 	const skillReport = installSkillTemplates(templatesRoot, cwd);
 	const agentReport = installAgentTemplates(templatesRoot, cwd);
+	const docsReport = installDocsScaffold(templatesRoot, cwd);
+	const ledger = ensureLedger(cwd);
 
 	if (ctx.hasUI) {
 		ctx.ui.notify(
@@ -592,6 +616,8 @@ async function cmdSetup(args: string[], ctx: ExtensionCommandContext): Promise<v
 		}
 		ctx.ui.notify(formatSkillInstallReport(skillReport), "info");
 		ctx.ui.notify(formatAgentInstallReport(agentReport), "info");
+		ctx.ui.notify(formatDocsScaffoldReport(docsReport), "info");
+		if (ledger.created) ctx.ui.notify(`forge setup: created ${ledger.path}.`, "info");
 	}
 
 	// Offer board normalization: add the columns roles lack, or print how to

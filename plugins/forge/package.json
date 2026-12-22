@@ -1,7 +1,7 @@
 {
   "name": "forge",
   "version": "0.0.1",
-  "description": "Spec-driven SDLC loop — decompose, dispatch, review, and sync a GitHub Projects v2 board from spec to done",
+  "description": "Spec-driven SDLC loop — pre-spec design sessions (docs ledger, todo agenda, docs-only gate) plus decompose, dispatch, review, and sync a GitHub Projects v2 board",
   "type": "module",
   "omp": {
     "extensions": ["src/index.ts"]

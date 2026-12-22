@@ -1,8 +1,8 @@
 /**
  * Skill template installation for `/forge setup`.
  *
- * Copies the bundled `sdlc` and `forge-retrospect` skill templates into
- * the project's `.omp/skills/` so the project owns them from then on
+ * Copies the bundled `sdlc`, `design` and `forge-retrospect` skill templates
+ * into the project's `.omp/skills/` so the project owns them from then on
  * (the user edits `rules/`, `references/`, and the SKILL.md body).
  * Existing skill directories are never overwritten.
  */
@@ -13,6 +13,7 @@ import { join } from "node:path";
 /** Bundled template dir → project skill dir name. */
 const SKILL_TARGETS: Record<string, string> = {
 	"sdlc-skill": "sdlc",
+	"design-skill": "design",
 	"retrospect-skill": "forge-retrospect",
 };
 

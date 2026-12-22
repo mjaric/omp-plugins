@@ -12,13 +12,14 @@ describe("getForgeArgumentCompletions — subcommands", () => {
 		const items = getForgeArgumentCompletions("");
 		expect(items).not.toBeNull();
 		const names = items!.map((item) => item.value);
-		for (const expected of ["setup", "board", "plan", "dispatch", "review", "decide", "sync", "overview", "decompose", "guide", "thinking-report", "retrospect", "doctor"]) {
+		for (const expected of ["setup", "board", "plan", "dispatch", "review", "decide", "sync", "overview", "decompose", "guide", "design", "thinking-report", "retrospect", "doctor"]) {
 			expect(names).toContain(expected);
 		}
 	});
 
 	it("filters by prefix", () => {
 		expect(labels("di")).toEqual(["dispatch"]);
+		expect(labels("de")).toEqual(["decompose", "decide", "design"]);
 		expect(labels("doc")).toEqual(["doctor"]);
 	});
 
@@ -53,5 +54,21 @@ describe("getForgeArgumentCompletions — per-subcommand extras", () => {
 	it("re-embeds the subcommand for board filter values", () => {
 		const items = getForgeArgumentCompletions("board r")!;
 		expect(items[0]?.value).toBe("board ready");
+	});
+
+	it("suggests design subcommands after a space", () => {
+		const items = getForgeArgumentCompletions("design ")!;
+		expect(items.map((item) => item.label)).toEqual([
+			"list",
+			"new",
+			"start",
+			"state",
+			"decide",
+			"park",
+			"check",
+			"done",
+			"handoff",
+		]);
+		expect(items.find((item) => item.label === "start")?.value).toBe("design start ");
 	});
 });

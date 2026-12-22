@@ -13,14 +13,19 @@ Forge — short user manual
 
 THE LOOP (in order)
   setup        once per repo: discover the Projects v2 board, detect the stack's
-               gate, write .forge.toml, install sdlc + forge-retrospect skills.
+               gate, write .forge.toml, install skills/agents and the docs
+               scaffold (docs/AGENTS.md, vision.md, glossary.md, adr/README.md,
+               99-implementation-guide.md, .github/ISSUE_TEMPLATE/
+               implementation-task.md) + design ledger.
                Offers to add missing Status columns (confirmed); declining
                prints manual steps. Read its warnings: they name guessed columns.
   split N      one oversized issue -> atomic children (one service / one
                activity sequence each); parent stays open as a blocked tracker
                and closes automatically when all children are Done
-  update       add missing skills/agents; for files you edited vs the templates,
-               asks per file whether to refresh (rules/ and references/ untouched)
+  update       add missing skills/agents/docs scaffold (including the
+               implementation guide + issue template); for files you edited vs
+               the templates, asks per file whether to refresh (rules/ and
+               references/ untouched)
   run          one round: sync + plan, then hand the round to the orchestrator
   sync         sync the board (promote unblocked; green-CI In progress -> In review;
                merged PRs -> Done)
@@ -35,6 +40,32 @@ THE LOOP (in order)
                (existing option ids preserved), rewrite config, move this repo's cards
   Autopilot    /loop 8 Run one round of the sdlc loop. — one sdlc round per yield;
                repeat under /loop for continuous rounds
+
+DESIGN (before the spec — docs only)
+  design [list]     show the mandatory topic ledger docs/design/topics.md
+  design new <t>    add a captured topic (T-NNN) — also for out-of-scope findings
+  design start N    emit the design-session contract with its todo agenda;
+                    never writes code — only files under docs/; refuses blocked
+                    topics (resolve Blocked by first)
+  design state N s  set ledger status: captured|refining|needs-decision|parked|
+                    ready-for-spec (no gate; done only via design done)
+  design decide N A human-invoked: record an accepted ADR (frontmatter, ADR
+                    index, reverse index, ledger link; needs-decision -> refining)
+  design park N     park the topic with its next step ("to be continued")
+  design check      validate docs/ deterministically: status headers, REQ ids,
+                    ADR index, relative links, AGENTS.md reverse index, ledger
+                    blockers (unknown refs, self-blocks, cycles)
+  design done N     close the topic (docs-only + docs check gates)
+  design handoff N  write docs/design/HANDOFF.md (docs-only + docs check gates)
+  design -> decompose  /forge decompose <T-NNN|title-slug> refuses before any
+                    LLM work unless the topic is ready-for-spec|done and
+                    unblocked, every REQ and ADR doc is accepted, and design
+                    check passes (no LLM)
+  Status headers    content docs start with YAML frontmatter
+                    status: draft|review|accepted; ADRs are proposed|accepted.
+                    Agents write draft/review/proposed; only the user accepts.
+  One focus per session: a better/new direction is parked and starts in a new
+  session (/new, then /forge design start <next>).
 
 TWO READINESS MODES (choose in .forge.toml)
   spec-upfront (default)   an issue needs a written ## Acceptance section.

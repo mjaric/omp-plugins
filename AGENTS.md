@@ -10,7 +10,7 @@ diverges from this file, update it in the same commit.
 | plugin             | purpose                                                                                     | status                              |
 | ------------------ | ------------------------------------------------------------------------------------------- | ----------------------------------- |
 | `env-guard`        | secret egress guard — env/secrets never leave the machine in a provider request              | implemented, unit + e2e tested      |
-| `forge`            | SDLC board/dispatch/review workflow: interactive board, run/split, screened GitHub text      | implemented                         |
+| `forge`            | SDLC workflow: pre-spec design sessions (docs ledger, todo agenda, docs-only gate) + board/dispatch/review loop | implemented |
 | `file-graph`       | workspace knowledge-graph indexer for markdown — outlines, entities, typed relations         | implemented                         |
 | `session-memory`   | live session index with prefix-safe recall                                                   | implemented                         |
 | `token-rate`       | tokens/sec generation rate in the status area                                                | implemented                         |

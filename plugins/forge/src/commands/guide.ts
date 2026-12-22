@@ -27,6 +27,11 @@ THE LOOP (in order)
                the templates, asks per file whether to refresh (rules/ and
                references/ untouched)
   run          one round: sync + plan, then hand the round to the orchestrator
+  trace        REQ <-> issue <-> named test traceability across the board:
+               acceptance bullets like "- [ ] REQ-UI-001: verified by test_name"
+               (REQ id with or without backticks; test names backticked) map to
+               docs/requirements/; reports uncovered REQs, undefined refs, and
+               criterion bullets without a named test
   sync         sync the board (promote unblocked; green-CI In progress -> In review;
                merged PRs -> Done)
   /forge       with no argument: interactive board — pick an item, Enter offers
@@ -67,11 +72,18 @@ DESIGN (before the spec — docs only)
   design block N B  add blocker B to topic N (rejects unknown/self/duplicate/
                     done/cycles before writing)
   design unblock N [B]  remove blocker B, or clear all blockers when B is omitted
-  design park N     park the topic with its next step ("to be continued")
+  design park N     park the topic with its next step ("to be continued");
+                    runs the session docs-only gate
   design check      validate docs/ deterministically: status headers, goals +
                     REQ->goal traces, REQ ids, glossary table, implementation
                     slices, ADR index, relative links, AGENTS.md reverse index,
                     ledger blockers (unknown refs, self-blocks, cycles)
+  design start/resume  snapshots already-dirty paths as the session baseline
+  design gate       done, handoff and park refuse new out-of-scope paths (any
+                    outside docs/) since that baseline; files already dirty at
+                    start are ignored; without a baseline the whole working
+                    tree is checked (path-level only: a pre-dirty file edited
+                    further is not detected)
   design done N     close the topic (docs-only + docs check gates)
   design handoff N  write docs/design/HANDOFF.md (docs-only + docs check gates)
   design -> decompose  /forge decompose <T-NNN|title-slug> refuses before any

@@ -129,10 +129,24 @@ are three intersecting circles, not phases. Every round may feed back:
   (`/forge split N`; the parent stays a blocked tracker and closes itself when
   children are Done).
 - The milestone is the focus; plan only as far ahead as it needs.
-- Trace links keep the feedback honest: every ticket `Satisfies REQ-…` with
-  named tests, the reviewer verdicts those ids, the retrospect reads the trace.
+- Trace links keep the feedback honest: every ticket's `## Acceptance` bullet
+  names its REQ id and the test that verifies it
+  (``- [ ] `REQ-UI-001`: verified by `test_name` `` — the id may be plain,
+  multiple backticked names may be separated by commas/`and`), the reviewer
+  verdicts those ids, the retrospect reads the trace.
 - The human is in the loop at three points: writing/refining the spec,
   deciding escalated questions, and the final code check + merge.
+
+## Traceability
+
+Run `/forge trace` (read-only, zero LLM) for the **REQ ↔ issue ↔ named test**
+report: per-REQ rows with issue status and tests, uncovered requirements
+(defined in `docs/requirements/**/*.md` but no issue references them),
+undefined references (REQ ids used by issues with no definition), and
+acceptance bullets missing a named test (no backticked name after
+`verified by`). When no requirement docs exist, the report notes docs are
+unavailable and skips undefined/uncovered checks. Use it before reporting or
+planning a round; it reads the same board state as `/forge plan`.
 
 ## Readiness mode
 

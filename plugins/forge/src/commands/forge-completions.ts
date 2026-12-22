@@ -39,6 +39,7 @@ const SUBCOMMANDS: SubcommandSpec[] = [
 		{ value: "done", description: "Only Done items" },
 	] },
 	{ name: "plan", description: "Query-only round plan: dispatchable / blocked / reviewable / milestones", hint: "" },
+	{ name: "trace", description: "REQ ↔ issue ↔ named-test traceability across the board", hint: "" },
 	{ name: "run", description: "One round: sync + plan, then the orchestrator contract", hint: "" },
 	{ name: "decompose", description: "Turn a spec slice into GitHub issues", hint: "<slice>" },
 	{ name: "split", description: "Split one oversized issue into atomic children", hint: "<issue>" },

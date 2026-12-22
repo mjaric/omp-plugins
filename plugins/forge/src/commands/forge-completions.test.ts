@@ -12,7 +12,7 @@ describe("getForgeArgumentCompletions — subcommands", () => {
 		const items = getForgeArgumentCompletions("");
 		expect(items).not.toBeNull();
 		const names = items!.map((item) => item.value);
-		for (const expected of ["setup", "board", "plan", "dispatch", "review", "decide", "sync", "overview", "decompose", "guide", "design", "thinking-report", "retrospect", "doctor"]) {
+		for (const expected of ["setup", "board", "plan", "trace", "dispatch", "review", "decide", "sync", "overview", "decompose", "guide", "design", "thinking-report", "retrospect", "doctor"]) {
 			expect(names).toContain(expected);
 		}
 	});
@@ -21,6 +21,7 @@ describe("getForgeArgumentCompletions — subcommands", () => {
 		expect(labels("di")).toEqual(["dispatch"]);
 		expect(labels("de")).toEqual(["decompose", "decide", "design"]);
 		expect(labels("doc")).toEqual(["doctor"]);
+		expect(labels("tr")).toEqual(["trace"]);
 	});
 
 	it("returns null when no subcommand matches", () => {

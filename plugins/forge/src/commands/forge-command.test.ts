@@ -26,6 +26,7 @@ describe("parseArgs", () => {
 			expect(isKnownSubcommand(sub)).toBe(true);
 		}
 		expect(isKnownSubcommand("promote")).toBe(true);
+		expect(isKnownSubcommand("trace")).toBe(true);
 		expect(isKnownSubcommand("nonsense")).toBe(false);
 	});
 
@@ -34,6 +35,7 @@ describe("parseArgs", () => {
 		expect(USAGE).toContain("forge");
 		expect(USAGE).toContain("sync");
 		expect(USAGE).toContain("overview");
+		expect(USAGE).toContain("trace");
 		expect(USAGE).not.toContain("promote");
 	});
 });
@@ -46,6 +48,7 @@ describe("FORGE_GUIDE", () => {
 		expect(FORGE_GUIDE).toContain("setup");
 		expect(FORGE_GUIDE).toContain("sync");
 		expect(FORGE_GUIDE).toContain("blocked by");
+		expect(FORGE_GUIDE).toContain("trace");
 	});
 });
 

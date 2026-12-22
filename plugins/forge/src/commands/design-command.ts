@@ -10,6 +10,7 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
 import { buildDesignContract } from "../design/agenda";
 import { formatAdrScaffoldSummary, scaffoldAdr } from "../design/adr-scaffold";
+import { DESIGN_BASELINE_TYPE, readBaseline } from "../design/baseline";
 import {
 	blockTopic,
 	formatBlockSummary,
@@ -23,7 +24,11 @@ import {
 	formatDocStatusSummary,
 	reviewDocument,
 } from "../design/doc-status";
-import { changedPaths, outOfScopeDesignChanges } from "../design/gate";
+import {
+	changedPaths,
+	outOfScopeDesignChanges,
+	outOfScopeSinceBaseline,
+} from "../design/gate";
 import { writeHandoff } from "../design/handoff";
 import {
 	addTopic,
@@ -59,11 +64,12 @@ export const DESIGN_USAGE = [
 	"  start <T-NNN>               emit the design-session contract + todo agenda",
 	"  state <T-NNN> <status>      set ledger status (" + STATE_STATUSES.join("|") + ")",
 	"  decide <T-NNN> <ADR-ref>    record human ADR acceptance (status/index/ledger)",
-	"  park <T-NNN> [reason]       park the topic (to be continued)",
+	"  park <T-NNN> [reason]       park the topic (session docs-only gate; to be continued)",
 	"  check                       validate headers, goals, REQ ids, glossary, " +
 		"slices, ADRs, links, reverse index",
-	"  done <T-NNN>                close the topic (docs-only + docs check gates)",
-	"  handoff <T-NNN>             write docs/design/HANDOFF.md (docs-only + docs check gates)",
+	"  done <T-NNN>                close the topic (session docs-only + docs check gates)",
+	"  handoff <T-NNN>             write docs/design/HANDOFF.md " +
+		"(session docs-only + docs check gates)",
 ].join("\n");
 
 function notify(
@@ -123,16 +129,30 @@ export async function routeDesignCommand(
 	}
 }
 
-/** Refuse to close a session whose working tree holds non-doc changes. */
-async function ensureDesignScope(cwd: string, ctx: ExtensionCommandContext): Promise<boolean> {
-	const violations = outOfScopeDesignChanges(await changedPaths(cwd));
+/**
+ * Refuse to close/park a session whose working tree gained non-doc changes
+ * since the session baseline. Falls back to the whole working tree when no
+ * baseline was recorded (session started before the baseline feature, or a
+ * command run outside `start`/`resume`).
+ */
+async function ensureDesignScope(ctx: ExtensionCommandContext): Promise<boolean> {
+	const baseline = readBaseline(ctx.sessionManager.getBranch() as readonly unknown[]);
+	const current = await changedPaths(ctx.cwd);
+	const violations =
+		baseline === null
+			? outOfScopeDesignChanges(current)
+			: outOfScopeSinceBaseline(baseline.paths, current);
 	if (violations.length === 0) return true;
 	const list = violations.map((path) => `  ${path}`).join("\n");
+	const origin =
+		baseline === null
+			? "Out of scope (whole working tree; no session baseline):"
+			: `Out of scope since the session baseline (${baseline.topicId}):`;
 	notify(
 		ctx,
 		[
 			"forge design: refusing — a design session only touches files under docs/.",
-			"Out of scope:",
+			origin,
 			list,
 			"Move the code change to an impl session, then retry.",
 		].join("\n"),
@@ -317,12 +337,14 @@ async function startTopic(
 	if (resumedFrom !== undefined) {
 		notify(ctx, formatResumeNotice(topic.id, resumedFrom), "info");
 	}
+	const baselinePaths = await changedPaths(ctx.cwd);
 	const note = ensureTopicNote(ctx.cwd, topic);
 	const links = topic.links.includes(note.path) ? topic.links : [...topic.links, note.path];
 	const reopenable = topic.status === "captured" || topic.status === "parked";
 	const status = reopenable ? "refining" : topic.status;
 	const updated = updateTopic(ctx.cwd, topic.id, { status, links });
 	if (updated === null) return;
+	pi.appendEntry(DESIGN_BASELINE_TYPE, { topicId: updated.id, paths: baselinePaths });
 	const questions = parseOpenQuestions(note.content);
 	const contract = buildDesignContract({ topic: updated, notePath: note.path, questions });
 	pi.sendMessage(
@@ -402,6 +424,7 @@ async function cmdPark(args: readonly string[], ctx: ExtensionCommandContext): P
 		notify(ctx, `forge design: unknown topic "${rawId}".`, "error");
 		return;
 	}
+	if (!(await ensureDesignScope(ctx))) return;
 	const reason = args.slice(1).join(" ").trim();
 	const nextStep =
 		reason.length > 0 ? reason : existing.nextStep.length > 0 ? existing.nextStep : "to be continued";
@@ -421,7 +444,7 @@ async function cmdDone(args: readonly string[], ctx: ExtensionCommandContext): P
 		notify(ctx, `forge design: unknown topic "${rawId}".`, "error");
 		return;
 	}
-	if (!(await ensureDesignScope(ctx.cwd, ctx))) return;
+	if (!(await ensureDesignScope(ctx))) return;
 	if (!ensureDocsCheck(ctx.cwd, ctx)) return;
 	const updated = updateTopic(ctx.cwd, topic.id, { status: "done" });
 	if (updated === null) return;
@@ -446,7 +469,7 @@ async function cmdHandoff(args: readonly string[], ctx: ExtensionCommandContext)
 		notify(ctx, `forge design: unknown topic "${rawId}".`, "error");
 		return;
 	}
-	if (!(await ensureDesignScope(ctx.cwd, ctx))) return;
+	if (!(await ensureDesignScope(ctx))) return;
 	if (!ensureDocsCheck(ctx.cwd, ctx)) return;
 	const { path, next } = writeHandoff(ctx.cwd, topic, topics);
 	const nextLine =

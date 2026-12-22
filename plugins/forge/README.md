@@ -5,9 +5,9 @@ Spec-driven SDLC loop plugin for omp. Covers two loops around one repo:
 - **Design (pre-spec, docs only)** — `/forge design …` sessions work one
   `T-NNN` topic at a time from the mandatory `docs/design/topics.md` ledger:
   requirements, open questions, `arch` options + ADR `proposed`, verification,
-  handoff to a new session. No code changes; a docs-only gate refuses to close
-  a session that touched anything outside `docs/`. See
-  [docs/design.md](docs/design.md).
+  handoff to a new session. No code changes; a session-scoped docs-only gate
+  refuses to close, hand off, or park a session that added paths outside
+  `docs/` since it started. See [docs/design.md](docs/design.md).
 - **Delivery (board + PRs)** — decompose spec slices into GitHub issues,
   dispatch TDD workers, review PRs, sync a Projects v2 board, promote issues as
   blockers clear. See [docs/sdlc.md](docs/sdlc.md).
@@ -50,7 +50,7 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
 
 ```text
 /forge design new "Project lifecycle"     # allocate T-003 as captured
-/forge design start T-003                 # create note, refining, emit contract + todo agenda
+/forge design start T-003                 # snapshot dirty paths (session baseline), create note, refining, emit contract + todo agenda
 #   agent commits the agenda with `todo init`, then follows the design skill:
 #   Scope → Refine → Decide? (arch + ADR proposed) → Verify → Handoff
 /forge design req T-003 REQ-CORE-001 "Every core unit MUST ... (G1)"  # cites a vision goal → draft file + reverse index + ledger link
@@ -61,10 +61,10 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
 /forge design decide T-003 ADR-0003       # human-invoked: record an accepted ADR
 /forge design block T-003 T-001           # add a blocker (validates id/self/duplicate/done/cycles)
 /forge design unblock T-003 T-001         # remove one blocker, or omit the id to clear all
-/forge design park T-003 "waiting on T-001"   # to be continued
+/forge design park T-003 "waiting on T-001"   # session docs-only gate, then to be continued
 /forge design check                       # deterministic docs check (headers, goals, REQs, glossary, slices, ADRs, links, reverse index, ledger blockers)
-/forge design done T-003                  # docs-only + docs check gates, then done
-/forge design handoff T-003               # docs-only + docs check gates, write docs/design/HANDOFF.md
+/forge design done T-003                  # session docs-only + docs check gates, then done
+/forge design handoff T-003               # session docs-only + docs check gates, write docs/design/HANDOFF.md
 #   next session: /new, then /forge design resume   (or /forge design start <next>)
 ```
 
@@ -85,8 +85,15 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
   Refine, Decide when `needs-decision`, Verify, Handoff). The `design` skill
   requires committing it before analysis; in-scope additions use `todo append`,
   unfinished items drop at handoff and become the ledger next step.
-- **Docs-only gate** — `done` and `handoff` refuse while `git status` shows any
-  path outside `docs/`. Decisions are ADRs (`proposed` by agents, `accepted`
+- **Session-scoped docs-only gate** — `start`/`resume` record the paths already
+  dirty in the working tree as the session baseline; `done`, `handoff`, and
+  `park` refuse when a path outside `docs/` is *new since that baseline*.
+  Files already dirty before the session are ignored (so unrelated work in
+  progress does not block design), docs changes are always allowed, and
+  without a recorded baseline the gate falls back to checking the whole
+  working tree. The baseline is path-level: a file dirty at start and edited
+  further during the session is not detected; `park` runs the docs-only gate
+  but not the docs check. Decisions are ADRs (`proposed` by agents, `accepted`
   only by the human); `/forge design decide <T-NNN> <ADR-ref>` is the
   human-invoked command that records explicit acceptance (frontmatter, ADR
   index, `docs/AGENTS.md` reverse index, ledger link, `needs-decision` →
@@ -205,6 +212,7 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge run` | TS + orchestrator | One round: sync + plan, then hand the round to the main agent (dispatch ≤4, review, no in-session fixing) |
 | `/forge sync` | TS | Sync board: promote unblocked backlog → Ready, green-CI In progress → In review (undraft), requested-changes In review → back to In progress (rework), merged → Done + local worktree/branch cleanup |
 | `/forge plan` | — | Query-only round plan: dispatchable / reviewable / sync pending / rework / promotable / blocked / milestones |
+| `/forge trace` | — | REQ ↔ issue ↔ named-test traceability across the board: reads `## Acceptance` bullets (``- [ ] `REQ-UI-001`: verified by `test_name` ``) and `docs/requirements/**/*.md`, reports uncovered requirements, undefined refs, and missing named tests; read-only, zero LLM |
 | `/forge board [filter]` | — | Board snapshot grouped by Status |
 | `/forge overview` | — | One-liner per project (multi-repo) |
 | `/forge dispatch <N>` | TS + orchestrator | Screen the issue, verify blockers, move card, emit the worker contract — main agent spawns one implementer subagent |
@@ -218,16 +226,16 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge design adr <T-NNN> <title...>` | TS | Scaffold `docs/adr/NNNN-<slug>.md` (`status: proposed`), append the ADR index row, upsert the reverse-index row, link the ADR from the topic (status unchanged) |
 | `/forge design review <path>` | TS | Content doc (`docs/vision.md`, `docs/glossary.md`, `docs/requirements/**/*.md`): set `status: review` (`draft -> review`; idempotent; `accepted` refuses; rejects non-content paths/invalid frontmatter without writing) |
 | `/forge design accept <path>` | TS (human-invoked) | Content doc acceptance gate: requires `review`, sets `status: accepted`; `draft` refuses (run `review` first); idempotent when already accepted |
-| `/forge design start <T-NNN>` | TS + skill | Refuse blocked topics; create the topic note, set `refining`, emit the design-session contract with its `todo init` agenda (docs only, one focus per session) |
-| `/forge design resume` | TS + skill | Start the next focus from `docs/design/HANDOFF.md` (parsed `## Next session` topic, verified open; falls back to next unblocked topic); same behavior as `start`; no candidate prints the list/new hint |
+| `/forge design start <T-NNN>` | TS + skill | Refuse blocked topics; record the session docs-only baseline (already-dirty paths); create the topic note, set `refining`, emit the design-session contract with its `todo init` agenda (docs only, one focus per session) |
+| `/forge design resume` | TS + skill | Start the next focus from `docs/design/HANDOFF.md` (parsed `## Next session` topic, verified open; falls back to next unblocked topic); same behavior as `start`, including a fresh session baseline; no candidate prints the list/new hint |
 | `/forge design state <T-NNN> <status>` | TS | Deterministic ledger status edit (`captured`/`refining`/`needs-decision`/`parked`/`ready-for-spec`); `done` rejected — use `design done` |
 | `/forge design decide <T-NNN> <ADR-ref>` | TS (human-invoked) | Record human ADR acceptance: ADR frontmatter `accepted`, ADR index row, reverse-index row, ledger link, `needs-decision` → `refining` |
 | `/forge design block <T-NNN> <blocker-id>` | TS | Add a blocker to the topic (rejects unknown topic/blocker, self-block, duplicate, `done` blocker, and cycles before writing) |
 | `/forge design unblock <T-NNN> [blocker-id]` | TS | Remove one blocker (error when absent), or clear all blockers when the id is omitted (no-op when none) |
-| `/forge design park <T-NNN> [reason]` | TS | Park the topic with its next step ("to be continued") |
+| `/forge design park <T-NNN> [reason]` | TS | Session docs-only gate first (refuses new out-of-scope paths without changing the ledger), then park the topic with its next step ("to be continued"); no docs check |
 | `/forge design check` | TS | Deterministic docs check: status headers, goals + REQ→goal traces, REQ ids, glossary table, implementation-guide slices, ADR index, relative links, reverse index, ledger blockers |
-| `/forge design done <T-NNN>` | TS | Docs-only + docs check gates, then mark the topic `done` |
-| `/forge design handoff <T-NNN>` | TS | Docs-only + docs check gates, write `docs/design/HANDOFF.md` for the next session |
+| `/forge design done <T-NNN>` | TS | Session docs-only + docs check gates, then mark the topic `done` |
+| `/forge design handoff <T-NNN>` | TS | Session docs-only + docs check gates, write `docs/design/HANDOFF.md` for the next session |
 | `/forge setup` | — | Interactive: discover boards owned by the repo's owner, detect fields, write `.forge.toml`, install skills and agents, scaffold `docs/` (vision, glossary, ADR index, AGENTS rules, implementation guide) + `.github/ISSUE_TEMPLATE/implementation-task.md`, and the design ledger; ownership enforced at runtime |
 | `/forge update` | — | Add missing skills/agents/docs scaffold into `.omp/`, `docs/` and `.github/ISSUE_TEMPLATE/`, ensure the design ledger; for installed files that differ from the templates, asks per file whether to refresh |
 | `/forge doctor [fix]` | TS + LLM on failure | Diagnose environment + board sync; `fix` gives every role a column (rename-first, id-preserving, confirmed) and migrates this repo's cards |
@@ -260,9 +268,11 @@ Setup copies three skill templates into `<repo>/.omp/skills/` — the project ow
   a better direction is parked and starts in a new session (`/forge design
   resume` reads the next focus from `HANDOFF.md`). Status edits use
   `/forge design state`; blockers are edited with `block`/`unblock` and
-  blocked topics are refused by `start` and skipped by next focus. Code
-  changes make the docs-only gate refuse `done`/`handoff`; failing docs checks
-  (including ledger blockers) do too. Content drafts move to `review` with
+  blocked topics are refused by `start` and skipped by next focus. New code
+  paths since the session baseline make the docs-only gate refuse
+  `done`/`handoff`/`park` (files dirty before `start` are ignored); failing
+  docs checks (including ledger blockers) refuse `done`/`handoff`. Content
+  drafts move to `review` with
   `/forge design review <path>`; agents never set `status: accepted` — only
   the user promotes a doc via `/forge design accept <path>` or ADRs via the
   human-invoked `/forge design decide`. Requirements must cite defined goals
@@ -276,7 +286,10 @@ Setup copies three skill templates into `<repo>/.omp/skills/` — the project ow
   orchestrates only: it steers erring subagents, retains durable insights
   (`retain`/`learn`), and keeps the user informed. Repetition comes from `/loop`
   (or the user re-asking); the skill never loops internally. Stops a round at
-  milestone completion, an idle board, or `needs-decision` issues. Project
+  milestone completion, an idle board, or `needs-decision` issues.
+  Traceability: acceptance bullets like ``- [ ] `REQ-UI-001`: verified by
+  `test_name` `` feed `/forge trace` (uncovered REQs, undefined refs, missing
+  named tests; see [docs/sdlc.md](docs/sdlc.md#12-traceability)). Project
   corrections live in `.omp/skills/sdlc/rules/`; learned context in
   `.omp/skills/sdlc/references/`.
 - **`forge-retrospect`** — milestone self-improvement: reads the `/forge retrospect` analysis
@@ -459,9 +472,11 @@ src/
 │   ├── handoff.ts              # docs/design/HANDOFF.md writer
 │   ├── check-docs.ts           # deterministic docs check (headers, goals, REQ ids, glossary, slices, ADRs, links, reverse index, ledger blockers)
 │   ├── readiness.ts            # decompose readiness gate: ledger + docs check + topic; non-accepted docs reported ignored
-│   └── gate.ts                 # docs-only changed-path gate (git status --porcelain)
+│   ├── baseline.ts             # session docs-only baseline (com.mjaric.forge.design-baseline entry)
+│   └── gate.ts                 # docs-only changed-path gate (git status --porcelain, session baseline aware)
 ├── loop/                       # the loop seam (shared by commands and tools)
 │   ├── plan.ts                 # buildForgePlan: query-only round plan
+│   ├── trace.ts                # REQ ↔ issue ↔ named-test traceability (/forge trace)
 │   ├── dispatch.ts             # dispatchIssue: verify + move card + worker prompt
 │   ├── round.ts                # syncBoard: promote + done (the mutation half)
 │   ├── resolve.ts              # client + config resolution (single/multi-project)

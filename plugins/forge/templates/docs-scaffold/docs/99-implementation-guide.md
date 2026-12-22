@@ -39,6 +39,12 @@ plus the gate command from `.forge.toml`:
 - [ ] `REQ-<DOMAIN>-NNN`: verified by `test_name`
 - [ ] Gate: `<gate command from .forge.toml>`
 
+`/forge trace` reads this section: the REQ id may be backticked or plain, and
+test names after `verified by` must be backticked (separate several with
+commas and/or `and`, e.g. ``verified by `a` and `b` ``). Bullets outside
+`## Acceptance` and fenced blocks are ignored; a REQ bullet without a named
+test is reported as missing a named test.
+
 ## Testing strategy
 
 Keep strategy stack-neutral; adapt the tooling per stack:

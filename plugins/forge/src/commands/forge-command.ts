@@ -3,6 +3,7 @@
  *
  *   board     — render board table grouped by Status
  *   plan      — query-only round plan: dispatchable / blocked / reviewable / milestones
+ *   trace     — REQ ↔ issue ↔ named-test traceability across the board
  *   decompose — LLM: create issues from spec slice
  *   dispatch  — verify blockers + move card + emit orchestrator worker contract
  *   review    — emit orchestrator reviewer contract (slow-role reviewer)
@@ -29,6 +30,12 @@ import {
 } from "../github/projects";
 import type { SingleProjectConfig, ForgeConfig } from "../config/forge-toml";
 import { buildForgePlan, buildRoundContract, formatForgePlan } from "../loop/plan";
+import {
+	buildTrace,
+	collectDefinedRequirements,
+	formatTrace,
+	type TraceIssueInput,
+} from "../loop/trace";
 import { buildSplitContract } from "../loop/split";
 import { screenContent } from "../security/content-gate";
 import { askFromContext } from "../security/ask";
@@ -86,7 +93,7 @@ export const USAGE = [
 	"Setup & health   setup · doctor [fix] · guide",
 	"One round        run  (sync + plan, then hand the round to the orchestrator)",
 	"Refresh assets   update  (add missing assets; drifted files refresh on your say-so)",
-	"Inspect          plan · board [filter] · overview",
+	"Inspect          plan · board [filter] · overview · trace",
 	"Act              sync · decide <N> <text>",
 	"Author           decompose <slice> · split <issue> [hint]",
 	"Design           design [list|new|req|adr|review|accept|start|resume|state|decide|block|unblock|park|check|done|handoff]  (pre-spec, docs only)",
@@ -97,8 +104,8 @@ export const USAGE = [
 ].join("\n");
 
 const KNOWN_SUBCOMMANDS = new Set([
-	"setup", "update", "board", "plan", "run", "decompose", "split", "dispatch", "review",
-	"decide", "sync", "overview", "guide", "design",
+	"setup", "update", "board", "plan", "run", "trace", "decompose", "split", "dispatch",
+	"review", "decide", "sync", "overview", "guide", "design",
 	"thinking-report", "retrospect", "doctor",
 	// Renamed; still accepted for one release.
 	"round", "status",
@@ -150,6 +157,7 @@ async function routeSubcommand(
 	switch (sub) {
 		case "board":     return cmdBoard(args, ctx);
 		case "plan":      return cmdPlan(ctx);
+		case "trace":     return cmdTrace(ctx);
 		case "run":       return cmdRun(pi, ctx);
 		case "update":    return cmdUpdate(ctx);
 		case "setup":     return cmdSetup(args, ctx);
@@ -300,6 +308,36 @@ async function cmdPlan(ctx: ExtensionCommandContext): Promise<void> {
 
 	const plan = await buildForgePlan(client, config);
 	if (ctx.hasUI) ctx.ui.notify(formatForgePlan(plan), "info");
+}
+
+// --- /forge trace (REQ ↔ issue ↔ named test; zero LLM) ---
+
+async function cmdTrace(ctx: ExtensionCommandContext): Promise<void> {
+	const resolved = requireForge(ctx);
+	if (resolved === null) return;
+	const { client, config } = resolved;
+
+	const state = await getBoardState(client, config);
+	const issues: TraceIssueInput[] = [];
+	for (const item of state.items) {
+		let fetched: { title: string; body: string };
+		try {
+			fetched = await getIssueTitleAndBody(client, config.repo, item.issueNumber);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			throw new Error(`issue #${item.issueNumber}: ${reason}`);
+		}
+		issues.push({
+			number: item.issueNumber,
+			title: fetched.title,
+			body: fetched.body,
+			status: item.status,
+		});
+	}
+
+	const defined = collectDefinedRequirements(ctx.cwd);
+	const report = buildTrace(issues, defined);
+	if (ctx.hasUI) ctx.ui.notify(formatTrace(report, config.repo), "info");
 }
 
 // --- /forge decide <N> <text> (zero LLM) ---

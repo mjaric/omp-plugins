@@ -5,6 +5,7 @@ import {
 	changedPaths,
 	isAllowedDesignPath,
 	outOfScopeDesignChanges,
+	outOfScopeSinceBaseline,
 	parsePorcelain,
 } from "./gate";
 import {
@@ -71,6 +72,49 @@ describe("design scope gate", () => {
 
 	it("returns no changes outside a git repository", async () => {
 		expect(await changedPaths(tmpdir())).toEqual([]);
+	});
+});
+
+describe("session-scoped design scope gate", () => {
+	it("ignores code paths already dirty at the session baseline", () => {
+		expect(
+			outOfScopeSinceBaseline(
+				["crates/app/src/main.rs", "Cargo.toml"],
+				["crates/app/src/main.rs", "Cargo.toml", "docs/design/topics.md"],
+			),
+		).toEqual([]);
+	});
+
+	it("blocks new out-of-scope paths while allowing docs changes", () => {
+		expect(
+			outOfScopeSinceBaseline(
+				["crates/app/src/main.rs"],
+				[
+					"crates/app/src/main.rs",
+					"crates/app/src/new.rs",
+					"Cargo.toml",
+					"docs/requirements/ui.md",
+				],
+			),
+		).toEqual(["crates/app/src/new.rs", "Cargo.toml"]);
+	});
+
+	it("allows docs changes when the baseline is empty", () => {
+		expect(
+			outOfScopeSinceBaseline([], ["docs/vision.md", "docs/adr/0001-x.md"]),
+		).toEqual([]);
+	});
+
+	it("does not flag paths that were cleaned or removed since the baseline", () => {
+		expect(
+			outOfScopeSinceBaseline(
+				["crates/app/src/old.rs", "scripts/tmp.sh"],
+				["docs/design/topics.md"],
+			),
+		).toEqual([]);
+		expect(
+			outOfScopeSinceBaseline(["crates/app/src/old.rs"], ["crates/app/src/old.rs", "src/new.ts"]),
+		).toEqual(["src/new.ts"]);
 	});
 });
 

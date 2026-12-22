@@ -127,6 +127,8 @@ Notes:
   ineligible for dispatch and promotion.
 - **Acceptance checklists are the contract.** Written with test names at
   decompose time, unchecked until implemented, verified at review time.
+  `/forge trace` rolls requirement ids and named tests up across the board
+  (see [Traceability](#12-traceability)).
 - **Readiness has two modes**, chosen by `ready_label` in `.forge.toml`:
   - *spec-upfront* (default): acceptance is written at decompose time and gates
     promotion. Suits a settled spec decomposed into slices.
@@ -217,7 +219,7 @@ else.
 |---|---|---|
 | **Ledger gate** | Forge core (rule) | Every `/forge design` command ensures `docs/design/topics.md` exists; design work happens only on topics in the ledger |
 | **Agenda gate** | Design skill + contract | A design session's first action is committing the emitted `todo init` agenda (Scope → Refine → Decide? → Verify → Handoff) |
-| **Docs-only gate** | Forge core (rule) | `/forge design done` and `handoff` refuse while `git status --porcelain` shows any path outside `docs/` |
+| **Docs-only gate** | Forge core (rule) | Session-scoped: `/forge design start`/`resume` records already-dirty paths as the session baseline; `done`, `handoff`, and `park` refuse when a path outside `docs/` is new since that baseline (whole working tree when no baseline exists; files dirty before the session are ignored; path-level only) |
 | **Focus gate** | Design skill | One topic per session: out-of-scope findings go to the ledger; a better direction is parked and starts in a new session |
 | **ADR acceptance gate** | **Human** | Agents draft options and ADRs with `status: proposed`; only the human marks an ADR accepted (recorded via the human-invoked `/forge design decide`) or promotes a draft requirement |
 | **Decompose readiness gate** | Forge core (`checkDecomposeReadiness`) | `/forge decompose <slice>` refuses before emitting the LLM prompt unless `docs/design/topics.md` exists and parses, `/forge design check` passes, and the slice resolves to one unblocked `ready-for-spec`/`done` topic. Only documents with frontmatter `status: accepted` are normative; non-accepted ADR/requirement docs are reported as ignored pending decisions, never errors, and no REQ definition is required (ADR-only/no-REQ topics may decompose) |
@@ -267,7 +269,8 @@ stats). "No changes needed" is a valid outcome.
 
 Mechanical work (board reads/writes, blocker checks, promotion, CI status, and
 in the design loop: ledger rows, topic notes, contract/agenda, docs-only gate,
-handoff) runs in plain TypeScript at zero LLM tokens. Tokens are spent only on
+handoff; and `/forge trace` requirement traceability) runs in plain TypeScript
+at zero LLM tokens. Tokens are spent only on
 judgment tasks: design refinement and `arch` option assessment, decompose,
 dispatch (code writing), review, retrospective. This makes cost predictable and
 proportional to genuine reasoning, not to process overhead.
@@ -310,3 +313,44 @@ frontmatter `status: accepted` are normative; `draft`/`review`/`proposed`
 documents are ignored pending decisions (reported as ignored, never turned
 into acceptance criteria), and no REQ/ADR is required — ADR-only or no-REQ
 topics may decompose.
+
+## 12. Traceability
+
+The delivery loop keeps a deterministic **REQ ↔ issue ↔ named-test** thread,
+zero LLM:
+
+- **Issue contract.** An issue's `## Acceptance` section has one bullet per
+  covered requirement id, each naming at least one test:
+
+  ```markdown
+  - [ ] `REQ-UI-001`: verified by `renders_home`
+  - [x] `REQ-CORE-002`: verified by `stores_events` and `replays_events`
+  ```
+
+  The REQ id may carry backticks or not; test names after `verified by` are
+  backticked and may be separated by commas and/or `and`. Checkbox state
+  (`[ ]` / `[x]`) is ignored for tracing. Only bullets inside the
+  `## Acceptance` section are read; fenced code blocks and other sections are
+  ignored, and bullets without a REQ id (such as the gate line) are skipped.
+  A bullet that names a REQ id without a backticked test name after
+  `verified by` is reported as **missing a named test**.
+- **Definitions.** Requirement ids are collected from `` `[REQ-...]` ``
+  definitions under `docs/requirements/**/*.md` (the same definitions
+  `/forge design check` validates).
+- **`/forge trace`** reads every board issue body (`getIssueTitleAndBody`)
+  and reports, sorted by REQ id:
+  - rows with the defining file (`REQ-UI-001  (docs/requirements/ui.md)`),
+    each referencing issue (`#12  In review  tests: foo, bar`);
+  - **uncovered requirements** — defined in docs but referenced by no issue;
+  - **undefined references** — REQ ids used by issues with no definition in
+    `docs/requirements/`;
+  - **missing named tests** — issue/REQ pairs whose acceptance bullet(s) do
+    not name a backticked test.
+- **Docs unavailable.** When no `docs/requirements/**/*.md` files exist, the
+  trace still lists issue references and notes that requirement docs are
+  unavailable; undefined/uncovered checks are skipped (no false undefined
+  errors). Empty report sections print `none`; docs-based sections print
+  `skipped` when requirement docs are unavailable.
+- **Read-only.** `/forge trace` uses the same board state as `/forge board`,
+  never mutates the board, and fails with the failing issue number when a
+  body cannot be fetched.

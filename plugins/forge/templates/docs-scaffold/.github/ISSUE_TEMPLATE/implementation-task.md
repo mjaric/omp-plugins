@@ -21,7 +21,11 @@ labels: impl
 
 ## Acceptance
 
-<!-- One criterion per REQ id with a named test, plus the gate from .forge.toml. -->
+<!-- One criterion per REQ id with a named test, plus the gate from .forge.toml.
+     /forge trace scans this section: REQ ids may be backticked or plain, and
+     every test name after "verified by" must be backticked (comma and/or "and"
+     separated when more than one). A REQ bullet without a named test is
+     reported as missing a named test. -->
 - [ ] `REQ-<DOMAIN>-NNN`: verified by `test_name`
 - [ ] Gate: `<gate command from .forge.toml>`
 

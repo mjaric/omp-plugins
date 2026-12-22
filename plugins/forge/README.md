@@ -53,6 +53,8 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
 /forge design start T-003                 # create note, refining, emit contract + todo agenda
 #   agent commits the agenda with `todo init`, then follows the design skill:
 #   Scope → Refine → Decide? (arch + ADR proposed) → Verify → Handoff
+/forge design req T-003 REQ-CORE-001 "Every core unit MUST ..."  # requirement → draft file + reverse index + ledger link
+/forge design adr T-003 "Project lifecycle model"               # proposed ADR scaffold → index + reverse index + ledger link
 /forge design state T-003 needs-decision  # deterministic ledger status edit (no gate)
 /forge design decide T-003 ADR-0003       # human-invoked: record an accepted ADR
 /forge design park T-003 "waiting on T-001"   # to be continued
@@ -88,6 +90,16 @@ there is a spec or an implementation ticket. It needs no GitHub auth, board or
   validates headers, `REQ-*` definitions/mentions, ADR numbering + index links,
   relative links, the `docs/AGENTS.md` reverse index, and the design ledger
   blockers deterministically; `done` and `handoff` refuse while it fails.
+- **Deterministic scaffolds** — `/forge design req <T-NNN> <REQ-ID> <statement>`
+  creates/appends `docs/requirements/<domain>.md` (`status: draft`; an
+  `accepted` file is demoted to `draft`), upserts the `docs/AGENTS.md`
+  reverse-index row, and links the file from the topic; duplicate ids, invalid
+  ids, missing topics, and invalid frontmatter fail before any write.
+  `/forge design adr <T-NNN> <title>` allocates the next `NNNN`, scaffolds
+  `docs/adr/NNNN-<slug>.md` with `status: proposed` and the ADR template,
+  appends the `docs/adr/README.md` index row, upserts the reverse-index row,
+  and links the ADR from the topic without changing its status. Both validate
+  all preconditions before writing.
 - **Decompose readiness gate** — `/forge decompose <slice>` (by `T-NNN` or
   topic title slug) refuses before emitting the LLM prompt unless
   `docs/design/topics.md` exists and parses, `/forge design check` passes, the
@@ -175,6 +187,8 @@ Both are thin adapters over the same `src/loop` modules; there is one implementa
 | `/forge split <N> [hint]` | LLM | One oversized issue → atomic children (one service / one activity sequence each); the parent stays open as a `tracker` blocked by every child and closes itself when they are Done |
 | `/forge design [list]` | TS | Pre-spec design sessions: show the mandatory topic ledger `docs/design/topics.md` + suggested next topic |
 | `/forge design new <title>` | TS | Add a `captured` topic (`T-NNN`) — also where out-of-scope findings go |
+| `/forge design req <T-NNN> <REQ-ID> <statement...>` | TS | Record a requirement definition: create/append `docs/requirements/<domain>.md` (`draft`; an `accepted` file is demoted to `draft`), upsert the reverse-index row, link the file from the topic |
+| `/forge design adr <T-NNN> <title...>` | TS | Scaffold `docs/adr/NNNN-<slug>.md` (`status: proposed`), append the ADR index row, upsert the reverse-index row, link the ADR from the topic (status unchanged) |
 | `/forge design start <T-NNN>` | TS + skill | Refuse blocked topics; create the topic note, set `refining`, emit the design-session contract with its `todo init` agenda (docs only, one focus per session) |
 | `/forge design state <T-NNN> <status>` | TS | Deterministic ledger status edit (`captured`/`refining`/`needs-decision`/`parked`/`ready-for-spec`); `done` rejected — use `design done` |
 | `/forge design decide <T-NNN> <ADR-ref>` | TS (human-invoked) | Record human ADR acceptance: ADR frontmatter `accepted`, ADR index row, reverse-index row, ledger link, `needs-decision` → `refining` |

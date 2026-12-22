@@ -16,3 +16,15 @@ export function isAdrStatus(value: string): value is AdrStatus {
 export function adrIdFor(number: string): string {
 	return `ADR-${number}`;
 }
+
+/** Next free ADR number (`max + 1`, zero-padded to four digits; `0001` when none). */
+export function nextAdrNumber(adrPaths: readonly string[]): string {
+	let max = 0;
+	for (const path of adrPaths) {
+		const match = ADR_FILE_RE.exec(path);
+		if (match === null) continue;
+		const number = Number.parseInt(match[1] ?? "0", 10);
+		if (number > max) max = number;
+	}
+	return String(max + 1).padStart(4, "0");
+}

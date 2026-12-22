@@ -278,9 +278,12 @@ Before a spec slice exists, work runs through `/forge design` sessions over the
 mandatory `docs/design/topics.md` ledger. One topic (`T-NNN`) per session, docs
 only: the emitted contract carries a `todo init` agenda (Scope → Refine →
 Decide? → Verify → Handoff), ledger status edits use `/forge design state`,
-decisions are ADRs (`proposed` by agents; the human's explicit `accepted`
+decisions are ADRs (`proposed` by agents — `/forge design adr` scaffolds the
+file, ADR index, reverse index and ledger link; the human's explicit `accepted`
 decision is recorded by the human-invoked `/forge design decide`, which also
-updates the ADR index, reverse index and ledger link), out-of-scope findings
+updates the ADR index, reverse index and ledger link), requirements are
+recorded deterministically with `/forge design req` (draft file, reverse index,
+ledger link; an `accepted` requirements file is demoted to `draft`), out-of-scope findings
 are captured in the ledger, and `Blocked by` is enforced (`start` refuses
 blocked topics; next focus skips them). `handoff` writes
 `docs/design/HANDOFF.md` for the next session. Full model, artifacts, topic

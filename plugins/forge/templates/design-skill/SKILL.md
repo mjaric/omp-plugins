@@ -77,9 +77,13 @@ ask — do not silently widen scope.
 
 - Draft requirement statements in the normative form:
   `` `[REQ-<DOMAIN>-NNN]` Every … MUST … `` (RFC 2119 keywords). Propose new
-  ids; never renumber existing ones. Each id has one definition site under
-  `docs/requirements/`, a named verification, and one row in the
-  `docs/AGENTS.md` reverse index.
+  ids; never renumber existing ones. Record each definition with
+  `/forge design req <T-NNN> <REQ-ID> "<statement>"` — it creates/appends
+  `docs/requirements/<domain>.md` (`status: draft`; an `accepted` file is
+  demoted to `draft`), upserts the `docs/AGENTS.md` reverse-index row, and adds
+  the file link to the topic. Each id has one definition site under
+  `docs/requirements/`, a named verification, and one row in the reverse
+  index.
 - Content docs carry a YAML frontmatter status header: `status: draft` or
   `status: review` for `docs/vision.md`, `docs/glossary.md`, and
   `docs/requirements/**/*.md`; ADRs use `status: proposed`. Never set
@@ -102,8 +106,13 @@ needs a decision, not a guess:
    `/forge design state <T-NNN> needs-decision`.
 2. Spawn ONE `arch` subagent with the precise question, the requirements/ADRs
    it touches, and the constraints. It returns 2–3 options with consequences,
-   invariants, cost, risk, and an ADR draft with frontmatter
-   `status: proposed` (`docs/adr/NNNN-kebab-slug.md`).
+   invariants, cost, risk, and an ADR draft (`status: proposed`). Scaffold the
+   ADR first with `/forge design adr <T-NNN> <title>` — it allocates `NNNN`,
+   writes `docs/adr/NNNN-kebab-slug.md` (frontmatter `status: proposed`),
+   appends the `docs/adr/README.md` index row, upserts the `docs/AGENTS.md`
+   reverse-index row, and links it from the topic (topic status unchanged).
+   The `arch` subagent fills Context, Options, Decision, Consequences, and
+   Supersedes / Superseded by; the human accepts via `/forge design decide`.
 3. Present the options to the user. **Only the user accepts.** Never mark an
    ADR `accepted` yourself, never decide for the user, and never run
    `/forge design decide` on your own.
@@ -177,6 +186,8 @@ gate before decomposing.
 | --- | --- |
 | `/forge design` or `list` | Ledger grouped by status + suggested next topic |
 | `/forge design new <title>` | Adds a `captured` topic (`T-NNN`) — use for out-of-scope findings |
+| `/forge design req <T-NNN> <REQ-ID> "<statement>"` | Record one requirement definition: create/append `docs/requirements/<domain>.md` (`draft`; an `accepted` file is demoted to `draft`), upsert the reverse-index row, link the file from the topic |
+| `/forge design adr <T-NNN> <title>` | Scaffold `docs/adr/NNNN-<slug>.md` (`status: proposed`), append the ADR index row, upsert the reverse-index row, link the ADR from the topic (status unchanged) |
 | `/forge design start <T-NNN>` | Emits this session's contract + `todo init` agenda; creates the note; refuses blocked topics |
 | `/forge design state <T-NNN> <status>` | Set ledger status (`captured`, `refining`, `needs-decision`, `parked`, `ready-for-spec`); `done` points to `design done` |
 | `/forge design decide <T-NNN> <ADR-ref>` | **Human-invoked**: record ADR acceptance (ADR status, index, reverse index, ledger link, `needs-decision → refining`) |
@@ -200,5 +211,7 @@ project-specific corrections override this protocol.
 - Never accept an ADR or widen the frame on your own; the user decides. Never
   write `status: accepted` in any doc's frontmatter — only the user promotes a
   doc. `/forge design decide` is human-invoked: run it only after explicit
-  human acceptance, never on your own initiative.
+  human acceptance, never on your own initiative. Agents only produce
+  `draft`/`review` values (requirements via `/forge design req`) and
+  `proposed` ADRs (via `/forge design adr`); the human promotes.
 - Never start, discuss, or complete two topics in one session.

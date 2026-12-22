@@ -9,6 +9,7 @@
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
 import { buildDesignContract } from "../design/agenda";
+import { formatAdrScaffoldSummary, scaffoldAdr } from "../design/adr-scaffold";
 import { checkDocs, formatCheckDocsReport } from "../design/check-docs";
 import { decideTopic, formatDecideSummary } from "../design/decide";
 import { changedPaths, outOfScopeDesignChanges } from "../design/gate";
@@ -27,6 +28,7 @@ import {
 	type DesignTopic,
 } from "../design/ledger";
 import { ensureTopicNote, parseOpenQuestions } from "../design/notes";
+import { formatReqSummary, recordRequirement } from "../design/req";
 import { formatStateChange, setTopicState, STATE_STATUSES } from "../design/state";
 
 export const DESIGN_USAGE = [
@@ -34,6 +36,8 @@ export const DESIGN_USAGE = [
 	"",
 	"  list                        show the topic ledger (docs/design/topics.md)",
 	"  new <title>                 add a captured topic (allocates T-NNN)",
+	"  req <T-NNN> <REQ-ID> <text> record a requirement definition (file/reverse index/ledger)",
+	"  adr <T-NNN> <title>         scaffold a proposed ADR (file/index/reverse index/ledger)",
 	"  start <T-NNN>               emit the design-session contract + todo agenda",
 	"  state <T-NNN> <status>      set ledger status (" + STATE_STATUSES.join("|") + ")",
 	"  decide <T-NNN> <ADR-ref>    record human ADR acceptance (status/index/ledger)",
@@ -63,6 +67,10 @@ export async function routeDesignCommand(
 			return cmdList(ctx);
 		case "new":
 			return cmdNew(rest, ctx);
+		case "req":
+			return cmdReq(rest, ctx);
+		case "adr":
+			return cmdAdr(rest, ctx);
 		case "start":
 			return cmdStart(rest, pi, ctx);
 		case "state":
@@ -136,6 +144,41 @@ async function cmdNew(args: readonly string[], ctx: ExtensionCommandContext): Pr
 		`Start it with /forge design start ${topic.id}.`,
 	].join("\n");
 	notify(ctx, message, "info");
+}
+
+async function cmdReq(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
+	const rawId = args[0] ?? "";
+	const reqId = args[1] ?? "";
+	const statement = args.slice(2).join(" ").trim();
+	if (rawId.length === 0 || reqId.length === 0 || statement.length === 0) {
+		notify(
+			ctx,
+			"Usage: /forge design req <T-NNN> <REQ-ID> <statement...>",
+			"warning",
+		);
+		return;
+	}
+	try {
+		const result = recordRequirement(ctx.cwd, rawId, reqId, statement);
+		notify(ctx, formatReqSummary(result), "info");
+	} catch (error) {
+		notifyCaught(ctx, error);
+	}
+}
+
+async function cmdAdr(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
+	const rawId = args[0] ?? "";
+	const title = args.slice(1).join(" ").trim();
+	if (rawId.length === 0 || title.length === 0) {
+		notify(ctx, "Usage: /forge design adr <T-NNN> <title...>", "warning");
+		return;
+	}
+	try {
+		const result = scaffoldAdr(ctx.cwd, rawId, title);
+		notify(ctx, formatAdrScaffoldSummary(result), "info");
+	} catch (error) {
+		notifyCaught(ctx, error);
+	}
 }
 
 async function cmdStart(

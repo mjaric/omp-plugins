@@ -89,7 +89,7 @@ export const USAGE = [
 	"Inspect          plan · board [filter] · overview",
 	"Act              sync · decide <N> <text>",
 	"Author           decompose <slice> · split <issue> [hint]",
-	"Design           design [list|new|start|park|check|done|handoff]  (pre-spec, docs only)",
+	"Design           design [list|new|req|adr|start|state|decide|park|check|done|handoff]  (pre-spec, docs only)",
 	"Hand off         dispatch <N> · review <N>",
 	"Opt-in           retrospect [--milestone N] · thinking-report",
 	"",

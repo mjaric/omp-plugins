@@ -54,9 +54,11 @@ const SUBCOMMANDS: SubcommandSpec[] = [
 	{ name: "doctor", description: "Environment + board sync diagnostics", hint: "[fix]", extras: [
 		{ value: "fix", description: "Offer to add missing Status columns (confirmed board write)" },
 	] },
-	{ name: "design", description: "Pre-spec design sessions over docs/design/topics.md (docs only)", hint: "[list|new|start|state|decide|park|check|done|handoff]", extras: [
+	{ name: "design", description: "Pre-spec design sessions over docs/design/topics.md (docs only)", hint: "[list|new|req|adr|start|state|decide|park|check|done|handoff]", extras: [
 		{ value: "list", description: "Show the topic ledger and suggested next" },
 		{ value: "new ", description: "Add a captured topic" },
+		{ value: "req ", description: "Record a requirement definition (file, reverse index, ledger)" },
+		{ value: "adr ", description: "Scaffold a proposed ADR (file, index, reverse index, ledger)" },
 		{ value: "start ", description: "Emit the design contract + todo agenda for one topic" },
 		{ value: "state ", description: "Set ledger status (captured|refining|needs-decision|parked|ready-for-spec)" },
 		{ value: "decide ", description: "Record a human-accepted ADR (status, index, reverse index, ledger)" },

@@ -62,8 +62,8 @@ deterministically with `/forge design decide`.
 | `docs/design/HANDOFF.md` | Last session's transfer: focus just ended, next step, next focus, open-topic table | repo (overwritten each handoff) |
 | `docs/vision.md` | Goals `G1..`, non-goals, success criteria — the scope frame | repo (scaffolded by setup) |
 | `docs/glossary.md` | Single source of truth for terms (one term = one definition) | repo (scaffolded) |
-| `docs/adr/NNNN-*.md` + `docs/adr/README.md` | Decisions with alternatives and reasons; index; `proposed` → `accepted` by the human via `/forge design decide` (updates frontmatter, index row, reverse index, ledger link) | repo (index scaffolded) |
-| `docs/requirements/` | Accepted normative requirements (`REQ-<DOMAIN>-NNN`, RFC 2119) | repo |
+| `docs/adr/NNNN-*.md` + `docs/adr/README.md` | Decisions with alternatives and reasons; index; `/forge design adr` scaffolds a `proposed` ADR (allocates `NNNN`, template, ADR index row, reverse-index row, ledger link); `proposed` → `accepted` by the human via `/forge design decide` (updates frontmatter, index row, reverse index, ledger link) | repo (index scaffolded) |
+| `docs/requirements/` | Normative requirements (`REQ-<DOMAIN>-NNN`, RFC 2119), one domain file each; `/forge design req` creates/appends the file (`status: draft`, an `accepted` file is demoted to `draft`), upserts the reverse-index row and ledger link | repo |
 | `docs/AGENTS.md` | Rules for maintaining `docs/`, including status headers and the reverse index (`REQ-*` / `ADR-NNNN` → defining file); also the default `spec_index` read by `/forge decompose` | repo (scaffolded) |
 | `docs/99-implementation-guide.md` | Delivery slices: slice → design topic → scope → gate, acceptance-criteria and testing templates, shared gates and anti-patterns; the slice scope `/forge decompose <slice>` reads alongside `docs/AGENTS.md` | repo (scaffolded by setup) |
 | `.github/ISSUE_TEMPLATE/implementation-task.md` | Issue format for decomposed slices (`impl` + `slice-<name>` labels, scope, spec references, `Blocked by #N`, `## Acceptance` with named tests + gate) | repo (scaffolded) |
@@ -92,8 +92,8 @@ the agenda of the conversation:
 | Phase | Todo items (default) | Notes |
 |---|---|---|
 | `Scope` | read context for the topic (`docs/AGENTS.md`, vision, glossary, linked ADRs/REQs); confirm goals and non-goals | Frame check first: a topic that needs a new goal stops and asks |
-| `Refine` | `Resolve: <question>` per bullet in the note's `## Open questions`; draft `REQ` statements; record out-of-scope findings in the ledger | New **in-scope** items are added with `todo append`; out-of-scope is never appended to the todo — it becomes a `captured` ledger row |
-| `Decide` | present 2–3 options (`arch`); draft ADR `proposed` | Added to the agenda only when the ledger status is `needs-decision` |
+| `Refine` | `Resolve: <question>` per bullet in the note's `## Open questions`; draft `REQ` statements (record with `/forge design req <T-NNN> <REQ-ID> "<statement>"`); record out-of-scope findings in the ledger | New **in-scope** items are added with `todo append`; out-of-scope is never appended to the todo — it becomes a `captured` ledger row; a new draft REQ demotes an `accepted` requirements file to `draft` |
+| `Decide` | present 2–3 options (`arch`); scaffold ADR `proposed` with `/forge design adr <T-NNN> <title>`, then let `arch` fill options | Added to the agenda only when the ledger status is `needs-decision`; the scaffold adds the ADR file/index/reverse-index/ledger link, never `accepted` |
 | `Verify` | check the exit criteria | See §7; failures loop back to Refine or park the topic with the gap as `next_step` |
 | `Handoff` | update ledger + `HANDOFF.md`; start the next topic in a new session | Unfinished todo items are dropped (`todo drop`) and become the ledger `next_step` |
 
@@ -215,6 +215,21 @@ still decides whether the topic is done:
 8. **Docs check** — `/forge design check` passes (deterministic validation of
    headers, REQ ids, ADR index, links, reverse index, ledger blockers).
 
+Deterministic helpers keep the mechanical parts in sync while refining:
+`/forge design req <T-NNN> <REQ-ID> "<statement>"` validates the topic, REQ id
+shape and global uniqueness before writing; it creates `docs/requirements/<domain>.md`
+with `status: draft` (or appends to an existing file, requiring valid frontmatter
+status `draft`/`review`/`accepted` and demoting `accepted` to `draft`), upserts
+the `docs/AGENTS.md` reverse-index row (`REQ` → definition path), and adds the
+file to the topic `links`. `/forge design adr <T-NNN> <title>` allocates
+`max+1` (`0001` when none), writes `docs/adr/NNNN-<slug>.md` from the scaffold
+template with `status: proposed`, appends the `docs/adr/README.md` index row,
+upserts the `ADR-NNNN` reverse-index row, and adds the ADR path to the topic
+`links` without changing its status. Both commands validate every precondition
+before writing anything: existing required docs files, the reverse-index
+section/table, the topic, REQ id shape/uniqueness or ADR target path, and
+target-file frontmatter where applicable.
+
 ## 8. Control gates
 
 | Gate | Owner | What it enforces |
@@ -240,6 +255,8 @@ hardcoding them in forge.
 |---|---|---|
 | `/forge design` or `/forge design list` | TS | Ensure the ledger; show topics grouped by status + suggested next |
 | `/forge design new <title>` | TS | Allocate `T-NNN`; append a `captured` row |
+| `/forge design req <T-NNN> <REQ-ID> <statement...>` | TS | Record a REQ definition: create/append `docs/requirements/<domain>.md` (`draft`; `accepted` file demoted to `draft`), upsert reverse-index row, link the file from the topic; validates topic/id uniqueness/frontmatter before writing |
+| `/forge design adr <T-NNN> <title...>` | TS | Scaffold `docs/adr/NNNN-<slug>.md` (`status: proposed`), append ADR index row, upsert reverse-index row, link from the topic (status unchanged); validates topic/index/reverse index before writing |
 | `/forge design start <T-NNN>` | TS + skill | Refuse if blocked; create note if missing, add link, set `refining` (from `captured`/`parked`), emit contract + `todo init` agenda |
 | `/forge design state <T-NNN> <status>` | TS | Deterministic ledger status edit (`captured`, `refining`, `needs-decision`, `parked`, `ready-for-spec`); `done` rejected (use `design done`) |
 | `/forge design decide <T-NNN> <ADR-ref>` | TS (human-invoked) | Record ADR acceptance: ADR frontmatter `accepted`, ADR index row, reverse-index row, ledger link; `needs-decision` → `refining` |

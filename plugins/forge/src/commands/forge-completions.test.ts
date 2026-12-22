@@ -61,6 +61,8 @@ describe("getForgeArgumentCompletions — per-subcommand extras", () => {
 		expect(items.map((item) => item.label)).toEqual([
 			"list",
 			"new",
+			"req",
+			"adr",
 			"start",
 			"state",
 			"decide",
@@ -70,5 +72,7 @@ describe("getForgeArgumentCompletions — per-subcommand extras", () => {
 			"handoff",
 		]);
 		expect(items.find((item) => item.label === "start")?.value).toBe("design start ");
+		expect(items.find((item) => item.label === "req")?.value).toBe("design req ");
+		expect(items.find((item) => item.label === "adr")?.value).toBe("design adr ");
 	});
 });

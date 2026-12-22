@@ -44,6 +44,12 @@ THE LOOP (in order)
 DESIGN (before the spec — docs only)
   design [list]     show the mandatory topic ledger docs/design/topics.md
   design new <t>    add a captured topic (T-NNN) — also for out-of-scope findings
+  design req N ID text  record a requirement definition: creates/appends
+                    docs/requirements/<domain>.md, updates the AGENTS.md reverse
+                    index + ledger link (new/edited file is draft; an accepted
+                    file is demoted to draft because the new REQ is not accepted)
+  design adr N title  scaffold docs/adr/NNNN-slug.md (status: proposed) + ADR
+                    index row, reverse-index row, ledger link; status unchanged
   design start N    emit the design-session contract with its todo agenda;
                     never writes code — only files under docs/; refuses blocked
                     topics (resolve Blocked by first)

@@ -58,6 +58,10 @@ doc to `accepted`.
 - `/forge design check` validates status headers, REQ ids, the ADR index,
   relative links, and this reverse index deterministically; `/forge design done`
   and `handoff` refuse while it reports errors.
+- `/forge design req <T-NNN> <REQ-ID> <statement>` and `/forge design adr
+  <T-NNN> <title>` keep the requirements/ADR files, the ADR index and this
+  reverse index in sync; adding a draft requirement to an `accepted`
+  requirements file demotes that file to `draft`.
 
 ## Reverse index
 

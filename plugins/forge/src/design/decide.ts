@@ -6,7 +6,6 @@
  * `needs-decision` topic back to `refining`. Idempotent when already accepted.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 import {
 	ADR_DIR,
@@ -17,33 +16,19 @@ import {
 	isAdrStatus,
 } from "./adr";
 import { parseFrontmatterStatus, replaceFrontmatterStatus } from "./frontmatter";
-import { listFilesRecursive } from "./fs";
+import { designFs, type DesignFs } from "./fs";
 import {
 	findTopic,
 	readTopics,
 	updateTopic,
 	type DesignTopic,
-	type LedgerFs,
 	type TopicStatus,
 } from "./ledger";
 import { isSeparatorCells, parseTableCells } from "./markdown-table";
 import { AGENTS_PATH, upsertReverseRow } from "./reverse-index";
 
 /** Filesystem operations the decide flow needs (injectable for tests). */
-export interface DecideFs extends LedgerFs {
-	/** Absolute paths of every file under `dir`, recursively, sorted. */
-	list(dir: string): string[];
-}
-
-const realFs: DecideFs = {
-	exists: existsSync,
-	read: (path) => readFileSync(path, "utf8"),
-	write: (path, content) => writeFileSync(path, content),
-	mkdirp: (dir) => {
-		mkdirSync(dir, { recursive: true });
-	},
-	list: (dir) => listFilesRecursive(dir),
-};
+export type DecideFs = DesignFs;
 
 const ADR_INDEX_HEADER = ["| ADR | Status | Title |", "| --- | --- | --- |"] as const;
 
@@ -99,7 +84,7 @@ function bodyLines(markdown: string): string[] {
 	return lines;
 }
 
-interface AdrIndexEntry {
+export interface AdrIndexEntry {
 	adrId: string;
 	adrFile: string;
 	title: string;
@@ -170,10 +155,18 @@ function insertIndexTable(lines: string[], range: LineRange, row: string): strin
 	return lines.join("\n");
 }
 
-function upsertAdrIndex(readme: string, entry: AdrIndexEntry): AdrIndexUpdate {
+/**
+ * Upsert the `docs/adr/README.md` `## Index` row for an ADR. Creates the
+ * section/table when missing (callers require the README itself to exist).
+ */
+export function upsertAdrIndex(
+	readme: string,
+	entry: AdrIndexEntry,
+	status: string = "accepted",
+): AdrIndexUpdate {
 	const lines = readme.split("\n");
 	const title = entry.title.trim().replaceAll("|", "/");
-	const row = `| [${entry.adrId}](${entry.adrFile}) | accepted | ${title} |`;
+	const row = `| [${entry.adrId}](${entry.adrFile}) | ${status} | ${title} |`;
 	const range = indexSectionRange(lines);
 	if (range === null) {
 		const base = readme.trimEnd();
@@ -190,7 +183,7 @@ function upsertAdrIndex(readme: string, entry: AdrIndexEntry): AdrIndexUpdate {
 		const cells = parseTableCells(line);
 		if (cells === null || cells.length < 3 || isSeparatorCells(cells)) continue;
 		if (!rowLinksAdr(line, entry.adrFile)) continue;
-		cells[1] = "accepted";
+		cells[1] = status;
 		lines[index] = `| ${cells.join(" | ")} |`;
 		return { markdown: lines.join("\n"), action: "updated" };
 	}
@@ -198,7 +191,8 @@ function upsertAdrIndex(readme: string, entry: AdrIndexEntry): AdrIndexUpdate {
 	return { markdown: lines.join("\n"), action: "added" };
 }
 
-function listAdrPaths(cwd: string, fs: DecideFs): string[] {
+/** Repo-relative sorted paths of direct `docs/adr/NNNN-*.md` children. */
+export function listAdrPaths(cwd: string, fs: DesignFs): string[] {
 	const absoluteDir = join(cwd, ADR_DIR);
 	if (!fs.exists(absoluteDir)) return [];
 	return fs
@@ -248,7 +242,7 @@ export function decideTopic(
 	cwd: string,
 	rawTopicId: string,
 	adrRef: string,
-	fs: DecideFs = realFs,
+	fs: DecideFs = designFs,
 ): DecideResult {
 	const topics = readTopics(cwd, fs);
 	const topic = findTopic(topics, rawTopicId);

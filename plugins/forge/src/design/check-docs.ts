@@ -63,9 +63,17 @@ const REQUIRED_DOCS = [
 	"docs/adr/README.md",
 ] as const;
 
-const CONTENT_STATUSES = ["draft", "review", "accepted"] as const;
-const DEF_REQ_RE = /`\[(REQ-[A-Z0-9]+-\d{3,}[a-z]?)\]/g;
-const MENTION_REQ_RE = /(?<![A-Za-z0-9_-])REQ-[A-Z0-9]+-\d{3,}[a-z]?(?![A-Za-z0-9_-])/g;
+export const CONTENT_STATUSES = ["draft", "review", "accepted"] as const;
+
+/** Requirement id shape: `REQ-<DOMAIN>-<NNN>` with an optional lowercase suffix. */
+export const REQ_ID_SOURCE = "REQ-[A-Z0-9]+-\\d{3,}[a-z]?";
+/** Anchored match for a single requirement id. */
+export const REQ_ID_RE = /^REQ-[A-Z0-9]+-\d{3,}[a-z]?$/;
+/** Domain segment of a requirement id (`REQ-UI-001` -> `UI`). */
+export const REQ_DOMAIN_RE = /^REQ-([A-Z0-9]+)-\d{3,}[a-z]?$/;
+
+const DEF_REQ_RE = new RegExp("`\\[(" + REQ_ID_SOURCE + ")\\]`", "g");
+const MENTION_REQ_RE = new RegExp("(?<![A-Za-z0-9_-])" + REQ_ID_SOURCE + "(?![A-Za-z0-9_-])", "g");
 
 /** Requirement ids defined (`\`[REQ-...]\``) in a Markdown document. */
 export function definedReqIds(markdown: string): string[] {

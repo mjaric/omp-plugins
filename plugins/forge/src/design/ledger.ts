@@ -190,6 +190,15 @@ export function findTopic(topics: readonly DesignTopic[], rawId: string): Design
 	return topics.find((topic) => topic.id === id);
 }
 
+/** Find one topic in an existing ledger without creating one; throws when missing. */
+export function requireTopic(cwd: string, rawId: string, fs: LedgerFs = realFs): DesignTopic {
+	const message = `unknown topic "${rawId}" — add it with /forge design new <title>`;
+	if (!fs.exists(join(cwd, LEDGER_PATH))) throw new Error(message);
+	const topic = findTopic(readTopics(cwd, fs), rawId);
+	if (topic === undefined) throw new Error(message);
+	return topic;
+}
+
 /** Append a captured topic and persist it. */
 export function addTopic(cwd: string, title: string, fs: LedgerFs = realFs): DesignTopic {
 	const clean = title.trim().replaceAll("|", "/");

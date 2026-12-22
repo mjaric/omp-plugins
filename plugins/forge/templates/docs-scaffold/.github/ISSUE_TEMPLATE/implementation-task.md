@@ -31,4 +31,5 @@ labels: impl
 
 ## Notes
 
-<!-- Optional: constraints, gotchas, out-of-scope follow-ups. -->
+<!-- Optional: constraints, gotchas, out-of-scope follow-ups.
+     forge_create_issues renders an optional plan-level `Estimate: <estimate>` line here. -->

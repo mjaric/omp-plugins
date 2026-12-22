@@ -33,6 +33,10 @@ function scaffoldFiles(): Record<string, string> {
 		[sourceDir]: "",
 		[join(sourceDir, "docs", "AGENTS.md")]: "# rules",
 		[join(sourceDir, "docs", "vision.md")]: "# vision",
+		[join(sourceDir, "docs", "risks.md")]: "# risks",
+		[join(sourceDir, "docs", "feedback.md")]: "# feedback",
+		[join(sourceDir, "docs", "planning.md")]: "# planning",
+		[join(sourceDir, "docs", "CHANGELOG.md")]: "# changelog",
 		[join(sourceDir, "docs", "99-implementation-guide.md")]: "# guide",
 		[join(sourceDir, "docs", "adr", "README.md")]: "# adr",
 		[join(sourceDir, "docs", "requirements", "README.md")]: "# requirements",
@@ -48,10 +52,16 @@ describe("installDocsScaffold", () => {
 			".github/ISSUE_TEMPLATE/implementation-task.md",
 			"docs/99-implementation-guide.md",
 			"docs/AGENTS.md",
+			"docs/CHANGELOG.md",
 			"docs/adr/README.md",
+			"docs/feedback.md",
+			"docs/planning.md",
 			"docs/requirements/README.md",
+			"docs/risks.md",
 			"docs/vision.md",
 		]);
+		expect(fs.files[join(cwd, "docs", "risks.md")]).toBe("# risks");
+		expect(fs.files[join(cwd, "docs", "CHANGELOG.md")]).toBe("# changelog");
 		expect(fs.files[join(cwd, "docs", "vision.md")]).toBe("# vision");
 		expect(fs.files[join(cwd, "docs", "99-implementation-guide.md")]).toBe("# guide");
 		expect(fs.files[join(cwd, "docs", "adr", "README.md")]).toBe("# adr");
@@ -80,8 +90,12 @@ describe("installDocsScaffold", () => {
 		expect(report.installed.sort()).toEqual([
 			"docs/99-implementation-guide.md",
 			"docs/AGENTS.md",
+			"docs/CHANGELOG.md",
 			"docs/adr/README.md",
+			"docs/feedback.md",
+			"docs/planning.md",
 			"docs/requirements/README.md",
+			"docs/risks.md",
 		]);
 		expect(report.skipped.sort()).toEqual([
 			".github/ISSUE_TEMPLATE/implementation-task.md",

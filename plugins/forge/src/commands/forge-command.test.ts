@@ -36,7 +36,10 @@ describe("parseArgs", () => {
 		expect(USAGE).toContain("sync");
 		expect(USAGE).toContain("overview");
 		expect(USAGE).toContain("trace");
+		expect(USAGE).toContain("changelog");
+		expect(USAGE).toContain("meta");
 		expect(USAGE).not.toContain("promote");
+		expect(isKnownSubcommand("changelog")).toBe(true);
 	});
 });
 
@@ -49,6 +52,9 @@ describe("FORGE_GUIDE", () => {
 		expect(FORGE_GUIDE).toContain("sync");
 		expect(FORGE_GUIDE).toContain("blocked by");
 		expect(FORGE_GUIDE).toContain("trace");
+		expect(FORGE_GUIDE).toContain("changelog");
+		expect(FORGE_GUIDE).toContain("design meta");
+		expect(FORGE_GUIDE).toContain("risks.md");
 	});
 });
 

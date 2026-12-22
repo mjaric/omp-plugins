@@ -14,7 +14,8 @@ Forge — short user manual
 THE LOOP (in order)
   setup        once per repo: discover the Projects v2 board, detect the stack's
                gate, write .forge.toml, install skills/agents and the docs
-               scaffold (docs/AGENTS.md, vision.md, glossary.md, adr/README.md,
+               scaffold (docs/AGENTS.md, vision.md, glossary.md, risks.md,
+               feedback.md, planning.md, CHANGELOG.md, adr/README.md,
                requirements/README.md, 99-implementation-guide.md,
                .github/ISSUE_TEMPLATE/implementation-task.md) + design ledger.
                Offers to add missing Status columns (confirmed); declining
@@ -31,7 +32,8 @@ THE LOOP (in order)
                the forge_create_issues tool (never ad-hoc gh issue create):
                structured plan with slice from the guide row, milestone
                \`Slice N — <title>\`, specReferences (REQ ids / docs/adr paths),
-               acceptance {reqId, test} per REQ, dependsOn earlier indexes.
+               acceptance {reqId, test} per REQ, dependsOn earlier indexes,
+               optional estimate (rendered as \`Estimate: ...\` in Notes).
                The tool validates, renders the body, wires \`Blocked by #N\`,
                appends .forge.toml gate lines, and requires labels
                impl + slice-<slice> (run update to bootstrap).
@@ -51,6 +53,12 @@ THE LOOP (in order)
                criterion bullets without a named test
   sync         sync the board (promote unblocked; green-CI In progress -> In review;
                merged PRs -> Done)
+  overview     one line per project: role counts + active milestone progress
+               (first milestone with open items); multi-project workspaces
+               print one line per configured project
+  changelog    draft a Keep-a-Changelog-style entry from Done board items:
+               /forge changelog [--milestone N|title] (number N matches
+               "Slice N ..."; a non-number is an exact milestone title)
   /forge       with no argument: interactive board — pick an item, Enter offers
                the next steps (start worker, run review, decide, show issue)
   dispatch N   verify blockers, card -> In progress; main agent spawns the worker
@@ -84,6 +92,14 @@ DESIGN (before the spec — docs only)
                     next unblocked ledger topic when HANDOFF.md is absent
   design state N s  set ledger status: captured|refining|needs-decision|parked|
                     ready-for-spec (no gate; done only via design done)
+  design meta N key value  set a product field on the ledger row: priority,
+                    owner, or target (use - or none to clear); product fields
+                    show compactly in design list
+  Product docs      risks/assumptions: docs/risks.md (ids R1/A1 never reused,
+                    review each handoff); feedback: docs/feedback.md (link
+                    decisions to ADR/REQ/topic); capacity + estimates:
+                    docs/planning.md; notable changes: docs/CHANGELOG.md.
+                    Scaffolded by setup/update; estimates are plan-level only.
   design decide N A human-invoked: record an accepted ADR (frontmatter, ADR
                     index, reverse index, ledger link; needs-decision -> refining)
   design block N B  add blocker B to topic N (rejects unknown/self/duplicate/

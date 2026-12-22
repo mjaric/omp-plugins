@@ -19,7 +19,17 @@ import type { DesignTopic } from "./ledger";
 const cwd = "/project";
 
 function topic(id: string, status: DesignTopic["status"], nextStep = ""): DesignTopic {
-	return { id, title: `Topic ${id}`, status, nextStep, blockedBy: [], links: [] };
+	return {
+		id,
+		title: `Topic ${id}`,
+		status,
+		nextStep,
+		blockedBy: [],
+		links: [],
+		priority: "",
+		owner: "",
+		target: "",
+	};
 }
 
 function fakeFs(): HandoffFs & { files: Record<string, string> } {

@@ -28,7 +28,7 @@ sessions benefit, and keep the user informed — progress, findings, blockers.
 | `forge_plan` | Round plan: dispatchable / reviewable / rework / promotable / blocked / needs-decision / milestones | No |
 | `forge_dispatch {issue}` | Verify unblocked, card → In progress, returns the worker prompt | Yes |
 | `forge_review {number}` | Acceptance review contract (includes human review feedback) for an issue/PR | No |
-| `forge_create_issues {slice, milestone?, issues}` | Validate a structured decompose plan, check `impl` + `slice-<slice>` labels and `Slice N — <title>` milestone, render the issue body, wire `Blocked by #N`, create issues sequentially | Yes |
+| `forge_create_issues {slice, milestone?, issues}` | Validate a structured decompose plan, check `impl` + `slice-<slice>` labels and `Slice N — <title>` milestone, render the issue body, wire `Blocked by #N`, create issues sequentially; issues may carry an optional `estimate` rendered as `Estimate: ...` in `## Notes` | Yes |
 | `task` | Spawn implementer (`dev-rs`/`dev-ts`/`dev-react` — the contract names it), reviewer (`reviewer`, `@slow`) or architect (`arch`, `@slow`) subagents | Yes |
 | `hub` | Watch in-flight worker jobs (`wait`); route findings back (`send`) | — |
 
@@ -152,7 +152,8 @@ payload:
 - `issues[]`: `title`, `scope`, `specReferences` (defined `REQ-*` ids and/or
   repo-relative `docs/adr/*.md` paths), `acceptance` (one `{ reqId, test }`
   entry per REQ id with the named test that verifies it), `dependsOn` (earlier
-  0-based indexes only; omit for roots), optional `notes`
+  0-based indexes only; omit for roots), optional `notes`, optional `estimate`
+  (plan-level only, e.g. `2h` or `3 points`; rendered in `## Notes`)
 
 The tool validates the plan deterministically before any GitHub write, requires
 labels `impl` + `slice-<slice>` (if missing, the error carries `/forge update`
@@ -161,6 +162,24 @@ them), renders the `.github/ISSUE_TEMPLATE/implementation-task.md` body, wires
 `Blocked by #N` from `dependsOn`, appends the `.forge.toml` gate lines, and
 creates issues in order. Report the returned issue numbers, dependency graph,
 and root issues. No workers, no code, nothing promoted to Ready.
+
+## Changelog, overview, and product artifacts
+
+- `/forge overview` (zero LLM) prints one line per project: role counts plus
+  the active milestone (the first milestone with open, non-done items) as
+  `<milestone> done/total`; it prints `no active milestone` when none is open.
+  Use it for a fast portfolio read in multi-repo workspaces.
+- `/forge changelog [--milestone N|title]` drafts a Keep a Changelog-style
+  `## [Unreleased]` section from Done board items, sorted by issue number,
+  with a `(milestone)` suffix when present. A numeric filter `N` matches
+  milestones starting with `Slice N`; any other value matches the exact
+  milestone title. After a milestone completes, use the draft to update
+  `docs/CHANGELOG.md` (the repo's Keep a Changelog + SemVer record).
+- Product artifacts scaffolded under `docs/`: `risks.md` (risks/assumptions;
+  ids never reused, review each handoff), `feedback.md` (feedback intake with
+  decisions linked to ADRs/requirements/topics), and `planning.md` (capacity
+  assumptions + advisory slice estimates). Workers/reviewers keep them in sync
+  when a change makes them stale, as with any other doc.
 
 ## Traceability
 

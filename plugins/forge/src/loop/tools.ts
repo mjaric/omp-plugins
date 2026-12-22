@@ -198,6 +198,10 @@ export function registerForgeTools(pi: ExtensionAPI): void {
 					.optional()
 					.describe("Earlier issue indexes (0-based) this issue is blocked by"),
 				notes: z.string().optional(),
+				estimate: z
+					.string()
+					.optional()
+					.describe("Optional plan-level estimate (e.g. `2h`, `3 points`)"),
 			}),
 		),
 	});
@@ -229,6 +233,7 @@ export function registerForgeTools(pi: ExtensionAPI): void {
 				};
 				if (raw.dependsOn !== undefined) issue.dependsOn = raw.dependsOn;
 				if (raw.notes !== undefined) issue.notes = raw.notes;
+				if (raw.estimate !== undefined) issue.estimate = raw.estimate;
 				return issue;
 			});
 			const slice = params.slice.trim();

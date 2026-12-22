@@ -60,13 +60,17 @@ deterministically with `/forge design decide`; content docs move
 
 | Path | Role | Durable? |
 |---|---|---|
-| `docs/design/topics.md` | **Mandatory ledger**: one row per topic (`T-NNN`, topic, status, next step, blocked by, links). Every design command ensures it exists; `Blocked by` references are validated by `check` and enforced by `start`/next focus | repo |
+| `docs/design/topics.md` | **Mandatory ledger**: one row per topic (`T-NNN`, topic, status, next step, blocked by, links, and appended product fields `Priority`, `Owner`, `Target`). Every design command ensures it exists; `Blocked by` references are validated by `check` and enforced by `start`/next focus; product fields are edited with `/forge design meta` and shown compactly in `list` (older six-column ledgers still parse with empty product fields) | repo |
 | `docs/design/T-NNN-<slug>.md` | Working note for one topic (context, draft requirements, open questions, decisions, parked findings, handoff) | repo |
 | `docs/design/HANDOFF.md` | Last session's transfer: focus just ended, next step, next focus, open-topic table | repo (overwritten each handoff) |
 | `docs/vision.md` | Goals `G<n>` defined as `- G1 — <text>` bullets (bold/`###` headings accepted), non-goals, success criteria — the scope frame; goal ids are unique and every `G<n>` mention resolves | repo (scaffolded by setup) |
 | `docs/glossary.md` | Single source of truth for terms (one term = one definition); table rows validated (non-empty Term/Definition, case-insensitive unique terms) | repo (scaffolded) |
 | `docs/adr/NNNN-*.md` + `docs/adr/README.md` | Decisions with alternatives and reasons; index; `/forge design adr` scaffolds a `proposed` ADR (allocates `NNNN`, template, ADR index row, reverse-index row, ledger link); `proposed` → `accepted` by the human via `/forge design decide` (updates frontmatter, index row, reverse index, ledger link) | repo (index scaffolded) |
 | `docs/requirements/` | Normative requirements (`REQ-<DOMAIN>-NNN`, RFC 2119), one domain file each; each definition line cites at least one defined goal id (e.g. `(G1)`); `/forge design req` validates goal citations, creates/appends the file (`status: draft`, an `accepted` file is demoted to `draft`), upserts the reverse-index row and ledger link; `docs/requirements/README.md` is scaffolded with the format and status lifecycle | repo (README scaffolded) |
+| `docs/risks.md` | Product record of risks (`R<n>`) and assumptions (`A<n>`): description, likelihood, impact, mitigation/validation, owner, status; ids are never reused and every open row is reviewed at each handoff | repo (scaffolded) |
+| `docs/feedback.md` | Product record of feedback intake (per project: issues/PRs/meetings) with a Decision / Link column pointing at an ADR, requirement id, or topic | repo (scaffolded) |
+| `docs/planning.md` | Product record of capacity assumptions and advisory slice estimates; plan-level only — never enforced by forge | repo (scaffolded) |
+| `docs/CHANGELOG.md` | Keep a Changelog + SemVer-style changelog; `/forge changelog` drafts the `## [Unreleased]` section from Done board items | repo (scaffolded) |
 | `docs/AGENTS.md` | Rules for maintaining `docs/`, including status headers, goal/REQ trace, glossary and slice validation, and the reverse index (`REQ-*` / `ADR-NNNN` → defining file); also the default `spec_index` read by `/forge decompose` | repo (scaffolded) |
 | `docs/99-implementation-guide.md` | Delivery slices: slice → design topic → scope → gate, acceptance-criteria and testing templates, shared gates and anti-patterns; the slice scope `/forge decompose <slice>` reads alongside `docs/AGENTS.md`. `check` validates concrete rows (unique slice, non-empty cells, `T-NNN` in ledger, defined scope `REQ`s) and ignores placeholder rows | repo (scaffolded by setup) |
 | `.github/ISSUE_TEMPLATE/implementation-task.md` | Issue format for decomposed slices (`impl` + `slice-<name>` labels, scope, spec references, `Blocked by #N`, `## Acceptance` with named tests + gate); `forge_create_issues` renders this body deterministically | repo (scaffolded) |
@@ -77,7 +81,10 @@ deterministically with `/forge design decide`; content docs move
 Content docs carry a machine-readable YAML frontmatter status header:
 `status: draft | review | accepted` for `docs/vision.md`,
 `docs/glossary.md`, and `docs/requirements/**/*.md`; `status: proposed |
-accepted` for `docs/adr/NNNN-*.md`. Role files (`docs/AGENTS.md`,
+`accepted` for `docs/adr/NNNN-*.md`. Product records (`docs/risks.md`,
+`docs/feedback.md`, `docs/planning.md`, `docs/CHANGELOG.md`) start with
+`status: draft` by convention; they are planning records, not normative
+specs. Role files (`docs/AGENTS.md`,
 `docs/adr/README.md`, `docs/design/topics.md`, `docs/design/HANDOFF.md`,
 `docs/design/T-NNN-*.md`) are exempt — the ledger is a topic note's status.
 Agents may write `draft`/`review`/`proposed`; only the human sets `accepted`.
@@ -175,6 +182,13 @@ Notes:
 - Non-`done` status edits go through `/forge design state T-NNN <status>`
   (`captured`, `refining`, `needs-decision`, `parked`, `ready-for-spec`); it is
   metadata, no gate. `done` is rejected there — use `/forge design done <T-NNN>`.
+- Product fields (`Priority`, `Owner`, `Target`) are set with
+  `/forge design meta <T-NNN> <priority|owner|target> <value...>`. Whitespace
+  is collapsed to single spaces; `-`, `none`, or an empty value clears the
+  field; unknown topics or keys error. `list` appends non-empty fields
+  compactly on the topic line, e.g. `[P1 · owner: maja · target: 2026-01-31]`.
+  The ledger template and renderer always write nine columns; older
+  six-column rows still parse with empty product fields.
 - `/forge design decide T-NNN <ADR-ref>` is **human-invoked**: it records
   explicit human acceptance (agents only ask for it after approval). The
   ADR-ref may be `NNNN`, `ADR-NNNN`, the filename, or its `docs/adr/...` path;
@@ -264,7 +278,10 @@ still decides whether the topic is done:
    every defined REQ and ADR with an existing definition path; concrete
    implementation-guide slice rows name an existing `T-NNN` with non-empty
    scope/gate and defined REQs.
-6. **Ledger** — the topic row has the correct status, next step, and links.
+6. **Ledger** — the topic row has the correct status, next step, links, and
+   product fields (priority, owner, target) when known; product records
+   (`risks.md`, `feedback.md`, `planning.md`, `CHANGELOG.md`) are updated when
+   the topic changes them.
 7. **Allowed paths** — only design docs changed: no *new* path outside
    `docs/` since the session baseline captured at `start`/`resume` (files
    already dirty before the session are ignored; without a baseline the whole
@@ -306,7 +323,7 @@ target-file frontmatter where applicable.
 | **Decompose creation gate** | Forge core (`validateIssueCreationPlan`, `forge_create_issues`) | `/forge decompose` issues are created only through the structured `forge_create_issues` tool, never ad-hoc `gh issue create`: non-empty issues with unique titles/scope, `specReferences` as defined `REQ-*` ids or existing repo-relative `docs/adr/*.md` paths, acceptance entries with valid defined REQ ids and named tests, and `dependsOn` earlier-only unique indexes. The tool checks `impl` + `slice-<slice>` labels and the `Slice N — <title>` milestone exist, renders the implementation-task body and gate lines, resolves blockers sequentially, and reports created issues |
 | **Focus gate** | Skill | One topic per session; out-of-scope findings go to the ledger; a new focus starts in a new session |
 | **Decision gate** | **Human** | Agents may draft options and `proposed` ADRs (`status: proposed`) and may move content drafts to `review` with `/forge design review <path>`; only the human sets content docs `accepted` (`/forge design accept <path>`, requires `review`) or ADRs `accepted` (`/forge design decide`) |
-| **Docs scaffold** | Forge core (setup/update) | Seeds `docs/vision.md`, `docs/glossary.md`, `docs/AGENTS.md` (rules + reverse index), `docs/adr/README.md`, `docs/requirements/README.md`, `docs/99-implementation-guide.md`, `.github/ISSUE_TEMPLATE/implementation-task.md` and the ledger; never overwrites existing files |
+| **Docs scaffold** | Forge core (setup/update) | Seeds `docs/vision.md`, `docs/glossary.md`, `docs/AGENTS.md` (rules + reverse index), `docs/adr/README.md`, `docs/requirements/README.md`, `docs/risks.md`, `docs/feedback.md`, `docs/planning.md`, `docs/CHANGELOG.md`, `docs/99-implementation-guide.md`, `.github/ISSUE_TEMPLATE/implementation-task.md` and the ledger; never overwrites existing files; a fresh scaffold passes `/forge design check` |
 | **Label bootstrap** | Forge core (setup/update, confirmed) | Offers missing canonical labels (`impl`, `slice-<name>` per concrete guide slice row, and `ready-for-agent`/`ready-for-human` only when `ready_label` is configured — never flipping spec-upfront to just-in-time); declining or no UI prints `gh label create` commands; 422/API failures print manual commands. Prints milestone guidance (`Slice N — <title>` matching the guide slices) |
 
 Design does **not** enforce how implementation readiness is proven (spike,
@@ -327,6 +344,7 @@ hardcoding them in forge.
 | `/forge design start <T-NNN>` | TS + skill | Refuse if blocked; record the session docs-only baseline (already-dirty paths); create note if missing, add link, set `refining` (from `captured`/`parked`), emit contract + `todo init` agenda |
 | `/forge design resume` | TS + skill | Same as `start` for the next focus parsed from `HANDOFF.md` (`## Next session`: `/forge design start T-NNN` or `Topic: T-NNN`); validates the topic exists and is not `done`; records a fresh session baseline; falls back to `nextFocus` when `HANDOFF.md` is missing; no candidate prints the list/new hint |
 | `/forge design state <T-NNN> <status>` | TS | Deterministic ledger status edit (`captured`, `refining`, `needs-decision`, `parked`, `ready-for-spec`); `done` rejected (use `design done`) |
+| `/forge design meta <T-NNN> <priority\|owner\|target> <value...>` | TS | Deterministic product-field edit on the ledger row; whitespace normalized, `-`/`none`/empty clears, unknown topic/key errors; fields show compactly in `list` |
 | `/forge design decide <T-NNN> <ADR-ref>` | TS (human-invoked) | Record ADR acceptance: ADR frontmatter `accepted`, ADR index row, reverse-index row, ledger link; `needs-decision` → `refining` |
 | `/forge design block <T-NNN> <blocker-id>` | TS | Add a blocker to the topic's `Blocked by` list; rejects unknown topic/blocker, self-block, duplicate, `done` blocker, and cycles before writing |
 | `/forge design unblock <T-NNN> [blocker-id]` | TS | Remove one blocker (error when not present), or clear all blockers when the id is omitted (no-op when none); validates before writing |
@@ -381,3 +399,28 @@ tests (``verified by `test_name` ``).
 Shared pieces: the `arch` agent template (options + ADR `proposed`), the
 content gate on GitHub text, `.omp/` asset installation and drift refresh,
 and the same authority rule — agents propose, the human decides.
+
+### Multi-project workspaces: ledger scope
+
+**Decision:** the design ledger is **per repository**. Every `/forge design`
+command operates on `<cwd>/docs/design/topics.md` — the repo (or submodule
+checkout) the command runs in. A multi-project or submodule workspace keeps
+one ledger, one topic namespace (`T-NNN`), one docs tree, and one product
+artifact set per submodule repo; each submodule owns its own `docs/design/`,
+`docs/risks.md`, `docs/feedback.md`, `docs/planning.md`, and
+`docs/CHANGELOG.md`.
+
+- **No aggregation.** `/forge design` commands never scan, merge, or publish
+  topics across projects; running `list`/`check`/`handoff` in one repo touches
+  only that repo. `docs/AGENTS.md` and the `.forge.toml` project resolution
+  already treat each repo as its own unit.
+- **Why.** Design decisions, goals, requirements, and ADRs are scoped to the
+  system that owns the docs; merging ledgers would make `T-NNN` ids and
+  reverse-index paths ambiguous and would let the docs-only gate cross repo
+  boundaries. Product rollup already exists at the delivery layer through
+  `/forge overview`, which reads each configured project's board and prints
+  one line per project with its active milestone progress.
+- **Deferred to v3:** cross-project topics (one topic spanning repos),
+  cross-project backlog rollup in the design loop, and cross-project learning
+  (insights from project A seeding project B). The ledger schema and commands
+  stay single-repo until then.

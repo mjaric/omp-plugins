@@ -52,6 +52,22 @@ reports unknown blocker ids, self-blocks, and cycles.
 `needs-decision`, `parked`, `ready-for-spec`) instead of hand-editing the
 table. `done` is reserved for `/forge design done` (it runs the gates).
 
+**Product fields go through the command too.** The ledger rows also carry
+`Priority`, `Owner`, and `Target` (product-management fields). Set them with
+`/forge design meta <T-NNN> <priority|owner|target> <value...>`; `-`, `none`,
+or an empty value clears the field. `list` shows non-empty fields compactly
+on each topic line (for example `[P1 · owner: maja · target: 2026-01-31]`).
+
+**Product artifacts live alongside the spec.** Keep product records in
+`docs/risks.md` (risks `R<n>` / assumptions `A<n>`; ids are never reused and
+every open row is reviewed at each handoff), `docs/feedback.md` (feedback
+intake with decisions linked to an ADR, requirement id, or topic),
+`docs/planning.md` (capacity assumptions and advisory slice estimates — forge
+does not enforce them), and `docs/CHANGELOG.md` (Keep a Changelog + SemVer
+style; `/forge changelog` drafts Done items for the next entry). These files
+are scaffolded by `/forge setup`/`/forge update`; keep their cross-references
+as relative Markdown links and in sync with the ledger.
+
 ## The agenda (`todo` tool) comes first
 
 The contract carries a `todo init` payload. **Before any analysis, commit it
@@ -173,7 +189,8 @@ Before closing, check every exit criterion and say which ones hold:
    stays accurate, the reverse index lists every defined REQ and ADR with an
    existing definition path, and concrete `docs/99-implementation-guide.md`
    slice rows name an existing `T-NNN`, non-empty scope/gate, and defined REQs.
-6. **Ledger** — the topic row has the correct status, next step, and links.
+6. **Ledger** — the topic row has the correct status, next step, links, and
+   product fields (priority, owner, target) when known.
 7. **Allowed paths** — only design docs changed: no *new* path outside `docs/`
    since the session baseline (`crates/`, `Cargo.toml`, `scripts/`, etc.).
    Paths already dirty at `start`/`resume` are ignored; without a baseline the
@@ -220,7 +237,9 @@ ADR is required — ADR-only or no-REQ topics may decompose. Otherwise
 `docs/99-implementation-guide.md` and the issue format
 `.github/ISSUE_TEMPLATE/implementation-task.md` (both scaffolded by `/forge
 setup`/`/forge update`); make sure the slice row names the topic, scope and
-gate before decomposing.
+gate before decomposing. When decomposing, the `forge_create_issues` plan
+accepts an optional per-issue `estimate` (plan-level only, rendered in the
+issue `## Notes` as `Estimate: <estimate>`).
 
 ## Commands
 
@@ -235,6 +254,7 @@ gate before decomposing.
 | `/forge design start <T-NNN>` | Emits this session's contract + `todo init` agenda; records the session docs-only baseline (already-dirty paths); creates the note; refuses blocked topics |
 | `/forge design resume` | Start the next focus from `docs/design/HANDOFF.md` (next unblocked topic when missing); same behavior as `start`, including a fresh session baseline |
 | `/forge design state <T-NNN> <status>` | Set ledger status (`captured`, `refining`, `needs-decision`, `parked`, `ready-for-spec`); `done` points to `design done` |
+| `/forge design meta <T-NNN> <priority\|owner\|target> <value...>` | Set a product field on the ledger row (`-`/`none`/empty clears; whitespace normalized) |
 | `/forge design decide <T-NNN> <ADR-ref>` | **Human-invoked**: record ADR acceptance (ADR status, index, reverse index, ledger link, `needs-decision → refining`) |
 | `/forge design block <T-NNN> <blocker-id>` | Add a blocker to the topic (rejects unknown/self/duplicate/done blockers and cycles before writing) |
 | `/forge design unblock <T-NNN> [blocker-id]` | Remove one blocker, or clear all blockers when the id is omitted |

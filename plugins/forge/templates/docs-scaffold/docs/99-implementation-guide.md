@@ -31,6 +31,13 @@ labelled `impl` and `slice-<name>`, with `Blocked by #N` dependencies.
      non-empty, Design topic is a T-NNN in the ledger, and every REQ id in Scope
      resolves to a definition. ADR-only scopes are allowed. -->
 
+## Estimates
+
+Estimates are optional and plan-level: a `forge_create_issues` plan may carry
+one `estimate` per issue (for example `2h` or `3 points`), rendered in the
+issue `## Notes` as `Estimate: <estimate>`. Keep capacity/estimate context in
+`docs/planning.md`; forge never enforces estimates.
+
 ## Acceptance criteria template
 
 Each issue gets one checkbox per requirement, naming the test that verifies it,

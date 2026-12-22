@@ -40,7 +40,9 @@ import {
 	nextFocus,
 	openBlockers,
 	readTopics,
+	TOPIC_META_KEYS,
 	updateTopic,
+	updateTopicMeta,
 	type DesignTopic,
 } from "../design/ledger";
 import { ensureTopicNote, parseOpenQuestions } from "../design/notes";
@@ -63,6 +65,8 @@ export const DESIGN_USAGE = [
 	"  adr <T-NNN> <title>         scaffold a proposed ADR (file/index/reverse index/ledger)",
 	"  start <T-NNN>               emit the design-session contract + todo agenda",
 	"  state <T-NNN> <status>      set ledger status (" + STATE_STATUSES.join("|") + ")",
+	"  meta <T-NNN> <priority|owner|target> <value>  set a product field " +
+		"(-/none clears)",
 	"  decide <T-NNN> <ADR-ref>    record human ADR acceptance (status/index/ledger)",
 	"  park <T-NNN> [reason]       park the topic (session docs-only gate; to be continued)",
 	"  check                       validate headers, goals, REQ ids, glossary, " +
@@ -106,6 +110,8 @@ export async function routeDesignCommand(
 			return cmdResume(pi, ctx);
 		case "state":
 			return cmdState(rest, ctx);
+		case "meta":
+			return cmdMeta(rest, ctx);
 		case "decide":
 			return cmdDecide(rest, ctx);
 		case "block":
@@ -373,6 +379,30 @@ async function cmdState(args: readonly string[], ctx: ExtensionCommandContext): 
 	try {
 		const change = setTopicState(ctx.cwd, rawId, rawStatus);
 		notify(ctx, `forge design: ${formatStateChange(change)}`, "info");
+	} catch (error) {
+		notifyCaught(ctx, error);
+	}
+}
+
+async function cmdMeta(args: readonly string[], ctx: ExtensionCommandContext): Promise<void> {
+	const rawId = args[0] ?? "";
+	const rawKey = args[1] ?? "";
+	if (rawId.length === 0 || rawKey.length === 0) {
+		notify(
+			ctx,
+			`Usage: /forge design meta <T-NNN> <${TOPIC_META_KEYS.join("|")}> <value...>` +
+				"\nUse `-` or `none` to clear a field.",
+			"warning",
+		);
+		return;
+	}
+	try {
+		const result = updateTopicMeta(ctx.cwd, rawId, rawKey, args.slice(2).join(" "));
+		const summary =
+			result.value.length > 0
+				? `${result.topic.id} ${result.key} = ${result.value}`
+				: `${result.topic.id} ${result.key} cleared`;
+		notify(ctx, `forge design: ${summary}.`, "info");
 	} catch (error) {
 		notifyCaught(ctx, error);
 	}

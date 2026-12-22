@@ -255,6 +255,20 @@ describe("validateIssueCreationPlan", () => {
 		expect(text).toContain("acceptance[2]: named test is required");
 	});
 
+	it("accepts a non-empty estimate and rejects a blank one", () => {
+		const ok = validateIssueCreationPlan(
+			basePlan({ issues: [baseIssue({ estimate: "2h" })] }),
+			{ definedRequirements: defined, fs: adrFs(["docs/adr/0001-scope.md"]) },
+		);
+		expect(ok).toEqual({ ok: true, errors: [] });
+		const bad = validateIssueCreationPlan(
+			basePlan({ issues: [baseIssue({ estimate: "   " })] }),
+			{ definedRequirements: defined, fs: adrFs(["docs/adr/0001-scope.md"]) },
+		);
+		expect(bad.ok).toBe(false);
+		expect(bad.errors.join("\n")).toContain("estimate must not be empty when provided");
+	});
+
 	it("rejects dependsOn entries that are duplicate, negative, or not earlier", () => {
 		const result = validateIssueCreationPlan(
 			basePlan({
@@ -301,6 +315,16 @@ describe("renderIssueBody", () => {
 		const body = renderIssueBody(baseIssue(), [12, 13], ["bun test"], []);
 		expect(body).toContain("## Dependencies\n\nBlocked by #12\nBlocked by #13");
 		expect(body).toContain("## Notes\n\nNone");
+	});
+
+	it("renders an estimate in Notes and preserves notes alongside it", () => {
+		const estimateOnly = renderIssueBody(baseIssue({ estimate: " 2h " }), []);
+		expect(estimateOnly).toContain("## Notes\n\nEstimate: 2h");
+		const both = renderIssueBody(
+			baseIssue({ estimate: "3 points", notes: "Do not touch the API." }),
+			[],
+		);
+		expect(both).toContain("## Notes\n\nEstimate: 3 points\n\nDo not touch the API.");
 	});
 
 	it("generates acceptance bullets the trace parser accepts", () => {

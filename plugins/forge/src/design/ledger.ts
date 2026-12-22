@@ -52,6 +52,27 @@ export interface DesignTopic {
 	nextStep: string;
 	blockedBy: string[];
 	links: string[];
+	/** Product-management fields (empty string when unset). */
+	priority: string;
+	owner: string;
+	target: string;
+}
+
+/** Product-management ledger fields editable via `/forge design meta`. */
+export const TOPIC_META_KEYS = ["priority", "owner", "target"] as const;
+
+export type TopicMetaKey = (typeof TOPIC_META_KEYS)[number];
+
+/** True when `value` names a meta field (priority, owner, target). */
+export function isTopicMetaKey(value: string): value is TopicMetaKey {
+	return (TOPIC_META_KEYS as readonly string[]).includes(value);
+}
+
+/** Normalize a meta value: collapse whitespace; `-`/`none`/empty clears it. */
+export function normalizeMetaValue(raw: string): string {
+	const clean = raw.trim().replace(/\s+/g, " ").replaceAll("|", "/");
+	if (clean.length === 0 || clean === "-" || clean.toLowerCase() === "none") return "";
+	return clean;
 }
 
 /** Ledger template used when the file does not exist yet. */
@@ -64,8 +85,8 @@ export const LEDGER_TEMPLATE = [
 	"",
 	`Statuses: ${TOPIC_STATUSES.map((status) => `\`${status}\``).join(" · ")}`,
 	"",
-	"| ID | Topic | Status | Next step | Blocked by | Links |",
-	"| --- | --- | --- | --- | --- | --- |",
+	"| ID | Topic | Status | Next step | Blocked by | Links | Priority | Owner | Target |",
+	"| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 	"",
 ].join("\n");
 
@@ -121,6 +142,9 @@ export function parseLedger(markdown: string): DesignTopic[] {
 			nextStep: parseCell(cells[3] ?? ""),
 			blockedBy: parseList(cells[4] ?? ""),
 			links: parseList(cells[5] ?? ""),
+			priority: parseCell(cells[6] ?? ""),
+			owner: parseCell(cells[7] ?? ""),
+			target: parseCell(cells[8] ?? ""),
 		});
 	}
 	return topics;
@@ -149,7 +173,17 @@ export function renderLedger(topics: readonly DesignTopic[]): string {
 	const rows = topics.map((topic) => {
 		const blockedBy = topic.blockedBy.length > 0 ? cell(topic.blockedBy.join(", ")) : EMPTY_CELL;
 		const links = topic.links.length > 0 ? cell(topic.links.join(", ")) : EMPTY_CELL;
-		const cells = [topic.id, cell(topic.title), topic.status, cell(topic.nextStep), blockedBy, links];
+		const cells = [
+			topic.id,
+			cell(topic.title),
+			topic.status,
+			cell(topic.nextStep),
+			blockedBy,
+			links,
+			cell(topic.priority),
+			cell(topic.owner),
+			cell(topic.target),
+		];
 		return `| ${cells.join(" | ")} |`;
 	});
 	const header = `${LEDGER_TEMPLATE.trimEnd()}\n`;
@@ -211,6 +245,9 @@ export function addTopic(cwd: string, title: string, fs: LedgerFs = realFs): Des
 		nextStep: "",
 		blockedBy: [],
 		links: [],
+		priority: "",
+		owner: "",
+		target: "",
 	};
 	topics.push(topic);
 	writeTopics(cwd, topics, fs);
@@ -230,16 +267,41 @@ export function updateTopic(
 	const current = topics[index];
 	if (index === -1 || current === undefined) return null;
 	const updated: DesignTopic = {
-		id: current.id,
+		...current,
 		title: patch.title ?? current.title,
 		status: patch.status ?? current.status,
 		nextStep: patch.nextStep ?? current.nextStep,
 		blockedBy: patch.blockedBy ?? current.blockedBy,
 		links: patch.links ?? current.links,
+		priority: patch.priority ?? current.priority,
+		owner: patch.owner ?? current.owner,
+		target: patch.target ?? current.target,
 	};
 	topics[index] = updated;
 	writeTopics(cwd, topics, fs);
 	return updated;
+}
+
+/**
+ * Set one product field (priority, owner, target) on a topic.
+ * Throws on an unknown topic or key; `-`, `none`, or an empty value clears it.
+ */
+export function updateTopicMeta(
+	cwd: string,
+	rawId: string,
+	rawKey: string,
+	rawValue: string,
+	fs: LedgerFs = realFs,
+): { topic: DesignTopic; key: TopicMetaKey; value: string } {
+	const key = rawKey.trim().toLowerCase();
+	if (!isTopicMetaKey(key)) {
+		throw new Error(`unknown meta field "${rawKey}"; valid: ${TOPIC_META_KEYS.join(", ")}`);
+	}
+	const topic = requireTopic(cwd, rawId, fs);
+	const value = normalizeMetaValue(rawValue);
+	const updated = updateTopic(cwd, topic.id, { [key]: value }, fs);
+	if (updated === null) throw new Error(`unknown topic "${rawId}"`);
+	return { topic: updated, key, value };
 }
 
 /** A `Blocked by` entry that still prevents its topic from starting. */
@@ -371,6 +433,15 @@ export function nextFocus(
 	return undefined;
 }
 
+/** Compact product-field suffix for a topic list line, e.g. ` [P1 · owner: maja]`. */
+export function formatTopicMeta(topic: Pick<DesignTopic, "priority" | "owner" | "target">): string {
+	const parts: string[] = [];
+	if (topic.priority.length > 0) parts.push(topic.priority);
+	if (topic.owner.length > 0) parts.push(`owner: ${topic.owner}`);
+	if (topic.target.length > 0) parts.push(`target: ${topic.target}`);
+	return parts.length > 0 ? ` [${parts.join(" · ")}]` : "";
+}
+
 /** Human-readable ledger grouped by status, with a suggested next start. */
 export function formatTopicList(topics: readonly DesignTopic[]): string {
 	const lines = [`Design topics — ${topics.length} total (${LEDGER_PATH})`];
@@ -383,7 +454,8 @@ export function formatTopicList(topics: readonly DesignTopic[]): string {
 			const blockers = openBlockers(topic, topics);
 			const blocked =
 				blockers.length > 0 ? ` — blocked by ${formatOpenBlockers(blockers)}` : "";
-			lines.push(`  ${topic.id}  ${topic.title}${next}${blocked}`);
+			const meta = formatTopicMeta(topic);
+			lines.push(`  ${topic.id}  ${topic.title}${next}${blocked}${meta}`);
 		}
 	}
 	if (topics.length === 0) {

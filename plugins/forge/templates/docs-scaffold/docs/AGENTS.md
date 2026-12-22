@@ -13,6 +13,10 @@ Read before editing anything in `docs/`.
 | `docs/design/T-NNN-*.md` | working note for one topic |
 | `docs/requirements/` | domain requirement files (`docs/requirements/<domain>.md`, `REQ-*`); `docs/requirements/README.md` explains the format and status lifecycle |
 | `docs/architecture.md` | system design (how it is built) |
+| `docs/risks.md` | risks and assumptions table (`R<n>`/`A<n>` ids never reused); review each handoff |
+| `docs/feedback.md` | feedback intake log (date, source, feedback, decision/link); link decisions to an ADR, requirement, or topic |
+| `docs/planning.md` | capacity assumptions and slice estimates (plan-level, not enforced by forge) |
+| `docs/CHANGELOG.md` | changelog (Keep a Changelog + SemVer style); `/forge changelog` drafts Done items |
 | `docs/99-implementation-guide.md` | delivery slices: design topic → scope → gate; read by `/forge decompose` |
 | `.github/ISSUE_TEMPLATE/implementation-task.md` | issue format for decomposed slices (`impl` + `slice-<name>`, acceptance with named tests) |
 
@@ -29,6 +33,9 @@ status: draft
 - `docs/vision.md`, `docs/glossary.md`, `docs/requirements/**/*.md`:
   `draft` | `review` | `accepted`.
 - `docs/adr/NNNN-*.md`: `proposed` | `accepted`.
+- Product records (`docs/risks.md`, `docs/feedback.md`, `docs/planning.md`,
+  `docs/CHANGELOG.md`) start with `status: draft` by convention; they are
+  planning records, not normative specs.
 - Role files carry no status header: `docs/AGENTS.md`, `docs/adr/README.md`,
   `docs/design/topics.md`, `docs/design/HANDOFF.md`, and design topic notes
   `docs/design/T-NNN-*.md` (the ledger row is their status).
@@ -71,6 +78,11 @@ own.
 - Terms used in docs must exist in `docs/glossary.md`; new terms are added there.
   The glossary table is validated: each row needs a non-empty Term and
   Definition, and terms are unique case-insensitively.
+- Product artifacts stay in sync: risks/assumptions live in `docs/risks.md`
+  (ids never reused, reviewed each handoff), feedback in `docs/feedback.md`
+  (decisions linked to ADRs, requirements, or topics), capacity/estimates in
+  `docs/planning.md`, and notable changes in `docs/CHANGELOG.md`. Keep
+  cross-references from these files as relative Markdown links.
 - Keep cross-references as relative Markdown links; a moved or deleted doc
   updates every reference to it in the same change.
 - Requirement definitions live under `docs/requirements/` and use the form

@@ -32,6 +32,8 @@ export interface PlannedIssue {
 	/** Indexes into `IssueCreationPlan.issues` (earlier issues only). */
 	dependsOn?: number[];
 	notes?: string;
+	/** Optional plan-level estimate (e.g. `2h`, `3 points`); rendered in Notes. */
+	estimate?: string;
 }
 
 /** Structured plan emitted by `/forge decompose`. */
@@ -206,6 +208,12 @@ function validateIssue(
 	if (issue.dependsOn !== undefined) {
 		validateDependsOn(label, index, issue.dependsOn, errors);
 	}
+	if (
+		issue.estimate !== undefined &&
+		(typeof issue.estimate !== "string" || issue.estimate.trim().length === 0)
+	) {
+		errors.push(`${label}: estimate must not be empty when provided`);
+	}
 }
 
 /** Validate a decompose plan deterministically; all errors are collected. */
@@ -271,6 +279,11 @@ export function renderIssueBody(
 		acceptance.push(`- [ ] Gate: \`${command}\``);
 	}
 	const notes = issue.notes?.trim() ?? "";
+	const estimate = issue.estimate?.trim() ?? "";
+	const noteBlocks: string[] = [];
+	if (estimate.length > 0) noteBlocks.push(`Estimate: ${estimate}`);
+	if (notes.length > 0) noteBlocks.push(notes);
+	const notesBody = noteBlocks.length > 0 ? noteBlocks.join("\n\n") : "None";
 	return [
 		"## Scope",
 		"",
@@ -290,7 +303,7 @@ export function renderIssueBody(
 		"",
 		"## Notes",
 		"",
-		notes.length > 0 ? notes : "None",
+		notesBody,
 		"",
 	].join("\n");
 }

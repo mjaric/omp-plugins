@@ -12,7 +12,7 @@ describe("getForgeArgumentCompletions — subcommands", () => {
 		const items = getForgeArgumentCompletions("");
 		expect(items).not.toBeNull();
 		const names = items!.map((item) => item.value);
-		for (const expected of ["setup", "board", "plan", "trace", "dispatch", "review", "decide", "sync", "overview", "decompose", "guide", "design", "thinking-report", "retrospect", "doctor"]) {
+		for (const expected of ["setup", "board", "plan", "trace", "dispatch", "review", "decide", "sync", "overview", "changelog", "decompose", "guide", "design", "thinking-report", "retrospect", "doctor"]) {
 			expect(names).toContain(expected);
 		}
 	});
@@ -69,6 +69,7 @@ describe("getForgeArgumentCompletions — per-subcommand extras", () => {
 			"start",
 			"resume",
 			"state",
+			"meta",
 			"decide",
 			"block",
 			"unblock",
@@ -85,5 +86,12 @@ describe("getForgeArgumentCompletions — per-subcommand extras", () => {
 		expect(items.find((item) => item.label === "block")?.value).toBe("design block ");
 		expect(items.find((item) => item.label === "unblock")?.value).toBe("design unblock ");
 		expect(items.find((item) => item.label === "resume")?.value).toBe("design resume");
+		expect(items.find((item) => item.label === "meta")?.value).toBe("design meta ");
+	});
+
+	it("suggests --milestone for changelog", () => {
+		const items = getForgeArgumentCompletions("changelog --m")!;
+		expect(items.map((item) => item.label)).toEqual(["--milestone"]);
+		expect(items[0]?.value).toBe("changelog --milestone ");
 	});
 });

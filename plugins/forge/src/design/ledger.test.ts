@@ -17,6 +17,7 @@ import {
 	readTopics,
 	renderLedger,
 	updateTopic,
+	updateTopicMeta,
 	validateLedger,
 	type DesignTopic,
 	type LedgerFs,
@@ -70,6 +71,9 @@ describe("parseLedger / renderLedger", () => {
 				nextStep: "decide ADR-0003",
 				blockedBy: ["T-001"],
 				links: ["docs/design/T-002-x.md", "docs/adr/README.md"],
+				priority: "",
+				owner: "",
+				target: "",
 			},
 			{
 				id: "T-001",
@@ -78,11 +82,35 @@ describe("parseLedger / renderLedger", () => {
 				nextStep: "",
 				blockedBy: [],
 				links: [],
+				priority: "",
+				owner: "",
+				target: "",
 			},
 		]);
 	});
 
-	it("round-trips topics through render and parse", () => {
+	it("parses nine-column rows with priority, owner, and target", () => {
+		const markdown = [
+			"| ID | Topic | Status | Next step | Blocked by | Links | Priority | Owner | Target |",
+			"| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+			"| T-003 | Product framing | ready-for-spec | decompose | — | — | P1 | maja | 2026-01-31 |",
+		].join("\n");
+		expect(parseLedger(markdown)).toEqual([
+			{
+				id: "T-003",
+				title: "Product framing",
+				status: "ready-for-spec",
+				nextStep: "decompose",
+				blockedBy: [],
+				links: [],
+				priority: "P1",
+				owner: "maja",
+				target: "2026-01-31",
+			},
+		]);
+	});
+
+	it("round-trips topics with product fields through render and parse", () => {
 		const topics: DesignTopic[] = [
 			{
 				id: "T-007",
@@ -91,9 +119,29 @@ describe("parseLedger / renderLedger", () => {
 				nextStep: "pick option B",
 				blockedBy: ["T-003"],
 				links: ["docs/design/T-007-scope-frame.md"],
+				priority: "P1",
+				owner: "maja",
+				target: "2026-01-31",
 			},
 		];
 		expect(parseLedger(renderLedger(topics))).toEqual(topics);
+	});
+
+	it("renders empty product fields as an em dash", () => {
+		const topic: DesignTopic = {
+			id: "T-001",
+			title: "Vision",
+			status: "captured",
+			nextStep: "",
+			blockedBy: [],
+			links: [],
+			priority: "",
+			owner: "",
+			target: "",
+		};
+		expect(renderLedger([topic])).toContain(
+			"| T-001 | Vision | captured | — | — | — | — | — | — |",
+		);
 	});
 
 	it("escapes pipes in titles instead of splitting the row", () => {
@@ -105,6 +153,9 @@ describe("parseLedger / renderLedger", () => {
 				nextStep: "",
 				blockedBy: [],
 				links: [],
+				priority: "",
+				owner: "",
+				target: "",
 			},
 		];
 		expect(parseLedger(renderLedger(topics))[0]?.title).toBe("A / B");
@@ -113,6 +164,40 @@ describe("parseLedger / renderLedger", () => {
 	it("fails fast on an unknown status", () => {
 		const markdown = "| T-001 | X | doing | — | — | — |";
 		expect(() => parseLedger(markdown)).toThrow(/unknown topic status "doing"/);
+	});
+});
+
+describe("updateTopicMeta", () => {
+	it("sets, normalizes, and clears product fields", () => {
+		const fs = fakeFs();
+		addTopic(cwd, "Product framing", fs);
+		const set = updateTopicMeta(cwd, "t-1", "priority", "  P1   urgent ", fs);
+		expect(set.key).toBe("priority");
+		expect(set.value).toBe("P1 urgent");
+		expect(set.topic.priority).toBe("P1 urgent");
+		expect(updateTopicMeta(cwd, "T-001", "owner", "maja", fs).topic.owner).toBe("maja");
+		expect(updateTopicMeta(cwd, "T-001", "target", "2026-01-31", fs).topic.target).toBe(
+			"2026-01-31",
+		);
+		expect(readTopics(cwd, fs)[0]).toMatchObject({
+			priority: "P1 urgent",
+			owner: "maja",
+			target: "2026-01-31",
+		});
+		expect(updateTopicMeta(cwd, "T-001", "priority", "-", fs).topic.priority).toBe("");
+		expect(updateTopicMeta(cwd, "T-001", "owner", "none", fs).topic.owner).toBe("");
+		expect(updateTopicMeta(cwd, "T-001", "target", "", fs).topic.target).toBe("");
+	});
+
+	it("errors on an unknown key or topic", () => {
+		const fs = fakeFs();
+		addTopic(cwd, "Product framing", fs);
+		expect(() => updateTopicMeta(cwd, "T-001", "due", "x", fs)).toThrow(
+			/unknown meta field "due"/,
+		);
+		expect(() => updateTopicMeta(cwd, "T-999", "owner", "maja", fs)).toThrow(
+			/unknown topic "T-999"/,
+		);
 	});
 });
 
@@ -181,6 +266,24 @@ describe("nextFocus / formatTopicList", () => {
 		nextStep: "",
 		blockedBy: [],
 		links: [],
+		priority: "",
+		owner: "",
+		target: "",
+	});
+
+	it("shows product fields compactly on list lines", () => {
+		const withMeta: DesignTopic = {
+			...topic("T-002", "captured"),
+			priority: "P1",
+			owner: "maja",
+			target: "2026-01-31",
+		};
+		const text = formatTopicList([withMeta]);
+		expect(text).toContain(
+			"T-002  Topic T-002 [P1 · owner: maja · target: 2026-01-31]",
+		);
+		const priorityOnly: DesignTopic = { ...topic("T-003", "captured"), priority: "P2" };
+		expect(formatTopicList([priorityOnly])).toContain("T-003  Topic T-003 [P2]");
 	});
 
 	it("prefers refining, then needs-decision, captured, ready-for-spec, parked", () => {
@@ -218,6 +321,9 @@ describe("blockers", () => {
 		nextStep: "",
 		blockedBy,
 		links: [],
+		priority: "",
+		owner: "",
+		target: "",
 	});
 
 	it("returns open blockers and treats unknown references as missing", () => {
@@ -286,6 +392,9 @@ describe("validateLedger", () => {
 		nextStep: "",
 		blockedBy,
 		links: [],
+		priority: "",
+		owner: "",
+		target: "",
 	});
 
 	it("accepts a valid blocker graph", () => {
@@ -334,6 +443,9 @@ describe("topic notes", () => {
 			nextStep: "",
 			blockedBy: [],
 			links: [],
+			priority: "",
+			owner: "",
+			target: "",
 		};
 		const path = topicNotePath(topic);
 		const first = ensureTopicNote(cwd, topic, fs);

@@ -37,6 +37,8 @@ import {
 	type TraceIssueInput,
 } from "../loop/trace";
 import { buildSplitContract } from "../loop/split";
+import { buildChangelog, formatChangelog } from "../loop/changelog";
+import { formatOverviewLine } from "../loop/overview";
 import { screenContent } from "../security/content-gate";
 import { askFromContext } from "../security/ask";
 import { resolveForge, resolveProjectConfig } from "../loop/resolve";
@@ -103,10 +105,10 @@ export const USAGE = [
 	"Setup & health   setup · doctor [fix] · guide",
 	"One round        run  (sync + plan, then hand the round to the orchestrator)",
 	"Refresh assets   update  (add missing assets; drifted files refresh on your say-so)",
-	"Inspect          plan · board [filter] · overview · trace",
+	"Inspect          plan · board [filter] · overview · trace · changelog [--milestone N|title]",
 	"Act              sync · decide <N> <text>",
 	"Author           decompose <slice> · split <issue> [hint]",
-	"Design           design [list|new|req|adr|review|accept|start|resume|state|decide|block|unblock|park|check|done|handoff]  (pre-spec, docs only)",
+	"Design           design [list|new|req|adr|review|accept|start|resume|state|meta|decide|block|unblock|park|check|done|handoff]  (pre-spec, docs only)",
 	"Hand off         dispatch <N> · review <N>",
 	"Opt-in           retrospect [--milestone N] · thinking-report",
 	"",
@@ -115,7 +117,7 @@ export const USAGE = [
 
 const KNOWN_SUBCOMMANDS = new Set([
 	"setup", "update", "board", "plan", "run", "trace", "decompose", "split", "dispatch",
-	"review", "decide", "sync", "overview", "guide", "design",
+	"review", "decide", "sync", "overview", "changelog", "guide", "design",
 	"thinking-report", "retrospect", "doctor",
 	// Renamed; still accepted for one release.
 	"round", "status",
@@ -184,6 +186,7 @@ async function routeSubcommand(
 		case "split":     return cmdSplit(args, pi, ctx);
 		case "review":    return cmdReview(args, pi, ctx);
 		case "overview":         return cmdStatus(ctx);
+		case "changelog":        return cmdChangelog(args, ctx);
 		case "status":
 			if (ctx.hasUI) ctx.ui.notify("forge: status was renamed to overview.", "info");
 			return cmdStatus(ctx);
@@ -745,30 +748,49 @@ async function cmdStatus(ctx: ExtensionCommandContext): Promise<void> {
 		const lines: string[] = [];
 		for (const project of config.projects) {
 			const state = await getBoardState(client, project);
-			const counts = countByStatus(state);
-			lines.push(`${project.repo}: ${counts["ready"]} ready, ${counts["in_progress"]} in progress, ${counts["in_review"]} in review, ${counts["backlog"]} backlog`);
+			lines.push(formatOverviewLine(project.repo, state.items));
 		}
 		if (ctx.hasUI) ctx.ui.notify(lines.join("\n"), "info");
 		return;
 	}
 
 	const state = await getBoardState(client, config);
-	const counts = countByStatus(state);
-	const total = state.items.length;
 	if (ctx.hasUI) {
-		ctx.ui.notify(
-			`${config.repo}: ${total} total — ${counts["backlog"]} backlog, ${counts["ready"]} ready, ${counts["in_progress"]} in progress, ${counts["in_review"]} in review, ${counts["done"]} done`,
-			"info",
-		);
+		ctx.ui.notify(formatOverviewLine(config.repo, state.items), "info");
 	}
 }
 
-function countByStatus(state: { items: Array<{ status: string }> }): Record<string, number> {
-	const counts: Record<string, number> = {};
-	for (const item of state.items) {
-		counts[item.status] = (counts[item.status] ?? 0) + 1;
+// --- /forge changelog [--milestone N|title] ---
+
+function extractMilestoneText(args: readonly string[]): string | undefined {
+	for (let index = 0; index < args.length; index++) {
+		const arg = args[index] ?? "";
+		if (arg === "--milestone") {
+			const value = args.slice(index + 1).join(" ").trim();
+			return value.length > 0 ? value : undefined;
+		}
+		if (arg.startsWith("--milestone=")) {
+			const value = arg.slice("--milestone=".length).trim();
+			return value.length > 0 ? value : undefined;
+		}
 	}
-	return counts;
+	return undefined;
+}
+
+async function cmdChangelog(args: string[], ctx: ExtensionCommandContext): Promise<void> {
+	const resolved = requireForge(ctx);
+	if (resolved === null) return;
+	const { client, config } = resolved;
+	const milestone = extractMilestoneText(args);
+	const state = await getBoardState(client, config);
+	const markdown = buildChangelog(
+		state.items,
+		milestone === undefined ? {} : { milestone },
+	);
+	const options = milestone === undefined
+		? { repo: config.repo }
+		: { milestone, repo: config.repo };
+	if (ctx.hasUI) ctx.ui.notify(formatChangelog(markdown, options), "info");
 }
 
 

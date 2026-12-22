@@ -166,6 +166,18 @@ Notes:
 - **Merged work is cleaned up.** When sync closes out a merged card, it removes
   the PR's worktree and branch locally (squash-merge aware) and prunes stale
   remote-tracking refs.
+- **Portfolio overview carries milestone progress.** `/forge overview` prints
+  one line per project with role counts plus the active milestone (the first
+  milestone with open, non-done items) as `<milestone> done/total`; it prints
+  `no active milestone` when every milestone is done. In multi-project
+  workspaces it prints one line per configured project.
+- **Changelog drafts are deterministic.** `/forge changelog [--milestone
+  N|title]` renders a Keep a Changelog-style `## [Unreleased]` / `### Done`
+  draft from Done board items, sorted by issue number with a `(milestone)`
+  suffix when present. A numeric filter `N` matches milestones starting with
+  `Slice N`; any other value matches the exact milestone title. Empty results
+  print `No done issues found for ...`. Use it to update `docs/CHANGELOG.md`;
+  `/forge` never writes files.
 
 ## 5. One round of the loop
 
@@ -234,7 +246,7 @@ else.
 | **Focus gate** | Design skill | One topic per session: out-of-scope findings go to the ledger; a better direction is parked and starts in a new session |
 | **ADR acceptance gate** | **Human** | Agents draft options and ADRs with `status: proposed`; only the human marks an ADR accepted (recorded via the human-invoked `/forge design decide`) or promotes a draft requirement |
 | **Decompose readiness gate** | Forge core (`checkDecomposeReadiness`) | `/forge decompose <slice>` refuses before emitting the LLM prompt unless `docs/design/topics.md` exists and parses, `/forge design check` passes, and the slice resolves to one unblocked `ready-for-spec`/`done` topic. Only documents with frontmatter `status: accepted` are normative; non-accepted ADR/requirement docs are reported as ignored pending decisions, never errors, and no REQ definition is required (ADR-only/no-REQ topics may decompose) |
-| **Decompose creation gate** | Forge core (`forge_create_issues`, `validateIssueCreationPlan`) | Issues come only from the structured tool, never ad-hoc `gh issue create`: non-empty issues with unique titles/scope, spec references as defined `REQ-*` ids or existing repo-relative `docs/adr/*.md` paths, acceptance entries with valid defined REQ ids and named tests, `dependsOn` earlier-only unique indexes; requires `impl` + `slice-<slice>` labels and the `Slice N — <title>` milestone, renders the implementation-task body with `Blocked by #N` and `.forge.toml` gate lines, creates sequentially, reports created issues |
+| **Decompose creation gate** | Forge core (`forge_create_issues`, `validateIssueCreationPlan`) | Issues come only from the structured tool, never ad-hoc `gh issue create`: non-empty issues with unique titles/scope, spec references as defined `REQ-*` ids or existing repo-relative `docs/adr/*.md` paths, acceptance entries with valid defined REQ ids and named tests, `dependsOn` earlier-only unique indexes, optional non-empty `estimate` rendered as `Estimate: <estimate>` in `## Notes`; requires `impl` + `slice-<slice>` labels and the `Slice N — <title>` milestone, renders the implementation-task body with `Blocked by #N` and `.forge.toml` gate lines, creates sequentially, reports created issues |
 | **Label bootstrap** | Forge core (setup/update, confirmed) | Offers missing canonical labels (`impl`, `slice-<name>` per concrete guide slice row, ready-for-* only when `ready_label` is set), prints `gh label create` on decline/no UI and manual commands on 422/API errors, and prints `Slice N — <title>` milestone guidance |
 | **Promotion gate** | Forge core (rule) | Nothing reaches Ready without zero open blockers and a written acceptance section |
 | **Dispatch gate** | Forge core (rule) | Only Ready, unblocked issues are dispatched; refusal is silent-proof (board untouched) |
@@ -309,8 +321,19 @@ docs move `draft -> review -> accepted` via `/forge design review <path>`
 (agent or human) and the human-invoked `/forge design accept <path>`, and
 out-of-scope findings are captured in the ledger. `Blocked by` is edited with
 `/forge design block`/`unblock` and enforced (`start` refuses blocked topics;
-next focus skips them). `handoff` writes `docs/design/HANDOFF.md` for the next
-session, where `/forge design resume` starts the named next focus. Full model,
+next focus skips them). Ledger rows also carry product fields `Priority`,
+`Owner`, and `Target`, edited with
+`/forge design meta <T-NNN> <priority|owner|target> <value...>`
+(`-`/`none` clears); older six-column ledgers still parse. Product records live beside the spec: `docs/risks.md`
+(risks `R<n>` / assumptions `A<n>`, ids never reused, reviewed each handoff),
+`docs/feedback.md` (feedback intake with decisions linked to ADRs,
+requirements, or topics), `docs/planning.md` (capacity assumptions and
+advisory slice estimates, not enforced), and `docs/CHANGELOG.md` (Keep a
+Changelog + SemVer). `handoff` writes `docs/design/HANDOFF.md` for the next
+session, where `/forge design resume` starts the named next focus. The design
+ledger is **per repository** (one ledger and product-artifact set per
+submodule checkout; design commands never aggregate across projects —
+cross-project topics and learning are deferred to v3). Full model,
 artifacts, topic state machine, transitions and gates:
 [`design.md`](design.md).
 
@@ -322,7 +345,9 @@ reverse index (`docs/AGENTS.md` by default), then creates issues through the
 `impl` + `slice-<slice>` labels and `Slice N — <title>` milestone, renders
 `.github/ISSUE_TEMPLATE/implementation-task.md` (its `## Acceptance` checklist
 is the contract forge parses) with `Blocked by #N` from earlier-only
-`dependsOn`, and appends the `.forge.toml` gate lines. Setup/update bootstrap
+`dependsOn`, and appends the `.forge.toml` gate lines. An optional per-issue
+`estimate` is plan-level only and rendered in `## Notes` as
+`Estimate: <estimate>`. Setup/update bootstrap
 the labels behind confirmation (manual `gh` commands on decline/no UI) and
 print milestone guidance. The decompose readiness gate enforces this
 deterministically: the slice resolves to

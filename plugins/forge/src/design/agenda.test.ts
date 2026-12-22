@@ -14,6 +14,9 @@ function topic(overrides: Partial<DesignTopic> = {}): DesignTopic {
 		nextStep: "",
 		blockedBy: [],
 		links: [],
+		priority: "",
+		owner: "",
+		target: "",
 		...overrides,
 	};
 }

@@ -47,7 +47,10 @@ const SUBCOMMANDS: SubcommandSpec[] = [
 	{ name: "review", description: "Emit a reviewer contract (slow role); main agent spawns the reviewer", hint: "<pr-or-issue>" },
 	{ name: "decide", description: "Close an issue with a decision comment", hint: "<issue> <decision text>" },
 	{ name: "sync", description: "Sync board: promote unblocked backlog, mark merged Done", hint: "" },
-	{ name: "overview", description: "One-line board counts per repo", hint: "" },
+	{ name: "overview", description: "One-line board counts + active milestone per repo", hint: "" },
+	{ name: "changelog", description: "Draft a changelog from Done board items", hint: "[--milestone N|title]", extras: [
+		{ value: "--milestone ", description: "Limit the draft to one milestone (number or title)" },
+	] },
 	{ name: "thinking-report", description: "Per-turn thinking-level metrics (self_improvement)", hint: "" },
 	{ name: "retrospect", description: "LLM retrospective from telemetry (self_improvement)", hint: "", extras: [
 		{ value: "--milestone ", description: "Limit the retrospective to one milestone" },
@@ -55,7 +58,7 @@ const SUBCOMMANDS: SubcommandSpec[] = [
 	{ name: "doctor", description: "Environment + board sync diagnostics", hint: "[fix]", extras: [
 		{ value: "fix", description: "Offer to add missing Status columns (confirmed board write)" },
 	] },
-	{ name: "design", description: "Pre-spec design sessions over docs/design/topics.md (docs only)", hint: "[list|new|req|adr|review|accept|start|resume|state|decide|block|unblock|park|check|done|handoff]", extras: [
+	{ name: "design", description: "Pre-spec design sessions over docs/design/topics.md (docs only)", hint: "[list|new|req|adr|review|accept|start|resume|state|meta|decide|block|unblock|park|check|done|handoff]", extras: [
 		{ value: "list", description: "Show the topic ledger and suggested next" },
 		{ value: "new ", description: "Add a captured topic" },
 		{ value: "req ", description: "Record a requirement definition (file, reverse index, ledger)" },
@@ -65,6 +68,7 @@ const SUBCOMMANDS: SubcommandSpec[] = [
 		{ value: "start ", description: "Emit the design contract + todo agenda for one topic" },
 		{ value: "resume", description: "Start the next focus from docs/design/HANDOFF.md" },
 		{ value: "state ", description: "Set ledger status (captured|refining|needs-decision|parked|ready-for-spec)" },
+		{ value: "meta ", description: "Set a product field (priority|owner|target; -/none clears)" },
 		{ value: "decide ", description: "Record a human-accepted ADR (status, index, reverse index, ledger)" },
 		{ value: "block ", description: "Add a blocker to a topic (validates id, self, duplicate, cycles)" },
 		{ value: "unblock ", description: "Remove one blocker, or clear all blockers" },

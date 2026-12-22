@@ -386,6 +386,9 @@ describe("resolveSliceTopic", () => {
 			nextStep: "",
 			blockedBy: [],
 			links: [],
+			priority: "",
+			owner: "",
+			target: "",
 		},
 		{
 			id: "T-002",
@@ -394,6 +397,9 @@ describe("resolveSliceTopic", () => {
 			nextStep: "",
 			blockedBy: [],
 			links: [],
+			priority: "",
+			owner: "",
+			target: "",
 		},
 		{
 			id: "T-003",
@@ -402,6 +408,9 @@ describe("resolveSliceTopic", () => {
 			nextStep: "",
 			blockedBy: [],
 			links: [],
+			priority: "",
+			owner: "",
+			target: "",
 		},
 	];
 

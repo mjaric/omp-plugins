@@ -52,6 +52,11 @@ own.
   draft requirement into `docs/requirements/` without the user's approval.
   Content docs move `draft -> review` via `/forge design review <path>` and
   `review -> accepted` only via the human-invoked `/forge design accept <path>`.
+- Requirements are refined, not frozen: rewording keeps the REQ id and goes
+  through `review` -> user `accept`; a superseded requirement is marked
+  superseded (pointing at the replacement) rather than deleted. Structure may
+  be left deliberately vague ("for now") and sharpened when a later design or
+  implementation needs it.
 - Decisions that constrain architecture, naming, or a public shape need an ADR
   with alternatives and reasons. Agents propose (`status: proposed`); only the
   user accepts (`status: accepted`). Never set `accepted` yourself.

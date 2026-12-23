@@ -10,6 +10,29 @@ the work becomes a spec or an implementation ticket. `/forge design start
 T-NNN` emits the session contract with this topic and the agenda; this skill is
 the protocol you follow.
 
+## Paradigm — a living spec (agile, not waterfall)
+
+Design and implementation are intersecting loops, not phases. A spec records
+current understanding; it is never a frozen contract:
+
+- **Refine, do not freeze.** A requirement keeps its id and gets sharper as
+  design and implementation teach us more. Rewording goes through the same
+  human gate (`review` -> user `accept`); never renumber, never delete history
+  silently — mark a superseded requirement and point at its replacement.
+- **Tolerate open detail.** A topic decides what it must and may leave the
+  rest genuinely open ("for now"). Do not stall a session demanding an
+  exhaustive definition, and do not invent structure the decision at hand does
+  not need; the model grows in later topics (e.g. a project is a repository
+  today, and later also references an issue tracker).
+- **The user is the verifier.** The user tries what shipped and reports what
+  does not work — a UX flow, a field, a whole feature such as "New Project".
+  Dropping a feature on that feedback is a legitimate design outcome, not a
+  failure: capture it, refine the requirements/ADR, record the supersession,
+  and let tickets follow.
+- **Feed implementation back.** A review finding, an escalation, or a wrong
+  assumption found while coding returns to refinement as a new or reopened
+  topic; only the docs change there, the code follows in tickets.
+
 **You never write code in this session.** Allowed writes: files under `docs/`
 only. Anything else is out of scope. The docs-only gate is **session-scoped**:
 `/forge design start`/`resume` records the paths already dirty in the working

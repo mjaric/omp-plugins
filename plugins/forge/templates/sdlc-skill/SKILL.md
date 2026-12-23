@@ -137,6 +137,15 @@ are three intersecting circles, not phases. Every round may feed back:
   verdicts those ids, the retrospect reads the trace.
 - The human is in the loop at three points: writing/refining the spec,
   deciding escalated questions, and the final code check + merge.
+- **Requirements are living, not frozen.** The user tries what shipped and
+  reports what does not work; a feature the user verifies as wrong UX (a flow
+  that should not exist) is dropped by decision and fed back to design — the
+  ticket's REQ is refined or superseded, never silently ignored. The worker or
+  reviewer only reports the mismatch; the user decides.
+- **Open detail is allowed.** A design may leave a definition deliberately
+  vague ("for now"). Do not treat a field or summary as final because an ADR
+  once mentioned it, and do not pre-build for a structure the current slice
+  does not need — refine the model when a slice actually needs it.
 
 ## Decomposing a slice
 

@@ -59,5 +59,8 @@ export interface TelemetryReport {
 	patterns: TelemetryPattern[];
 }
 
+/** Where a telemetry collection came from. */
+export type TelemetrySource = "project-sessions" | "current-session";
+
 /** Custom entry type identifier for forge telemetry. */
 export const TELEMETRY_CUSTOM_TYPE = "com.mjaric.forge.telemetry";

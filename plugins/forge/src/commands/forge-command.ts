@@ -67,11 +67,12 @@ import { formatDocsScaffoldReport, installDocsScaffold } from "../loop/install-d
 import { buildSetupConfig, describeSetup, detectGate, mapColumns } from "../config/setup-config";
 import { writeFileSync } from "node:fs";
 import {
+	collectProjectTelemetry,
 	extractTelemetryEntries,
 	analyzeTelemetry,
 	formatTelemetryReport,
 } from "../telemetry/telemetry";
-import { generateRetrospect } from "../retrospect/retrospect";
+import { generateRetrospect, type RetrospectInput } from "../retrospect/retrospect";
 import {
 	checkConfigExists,
 	checkGhAuth,
@@ -836,11 +837,23 @@ async function cmdRetrospect(
 
 	const milestoneNum = extractMilestoneFlag(args);
 	const branch = ctx.sessionManager.getBranch();
-	const telemetryEntries = extractTelemetryEntries(branch as never);
+	let sessionDir: string | undefined;
+	let sessionFile: string | undefined;
+	try {
+		sessionDir = ctx.sessionManager.getSessionDir();
+		sessionFile = ctx.sessionManager.getSessionFile();
+	} catch {
+		// Path resolution unavailable — collectProjectTelemetry falls back to the live branch.
+	}
+	const telemetry = await collectProjectTelemetry({
+		sessionDir,
+		currentSessionFile: sessionFile,
+		currentBranch: branch as never,
+	});
 
-	const input: Parameters<typeof generateRetrospect>[2] = {
-		sessionBranch: branch as never,
-		telemetryEntries,
+	const input: RetrospectInput = {
+		telemetryEntries: telemetry.entries,
+		telemetrySource: telemetry.source,
 	};
 	if (milestoneNum !== undefined) {
 		input.milestoneNumber = milestoneNum;
@@ -859,12 +872,21 @@ async function cmdRetrospect(
 	);
 }
 
-/** Extract --milestone N from args. */
-function extractMilestoneFlag(args: string[]): number | undefined {
-	const idx = args.indexOf("--milestone");
-	if (idx !== -1 && idx + 1 < args.length) {
-		const num = Number(args[idx + 1]);
-		if (!Number.isNaN(num)) return num;
+/** Extract `--milestone N` or `--milestone=N` from args. */
+export function extractMilestoneFlag(args: readonly string[]): number | undefined {
+	for (let index = 0; index < args.length; index++) {
+		const arg = args[index] ?? "";
+		let raw: string | undefined;
+		if (arg === "--milestone") {
+			raw = args[index + 1];
+		} else if (arg.startsWith("--milestone=")) {
+			raw = arg.slice("--milestone=".length);
+		}
+		if (raw === undefined) continue;
+		const value = raw.trim();
+		if (value.length === 0) return undefined;
+		const num = Number(value);
+		return Number.isNaN(num) ? undefined : num;
 	}
 	return undefined;
 }

@@ -8,7 +8,10 @@
 
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import type { TurnEndEvent } from "@oh-my-pi/pi-coding-agent";
+import { readdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import type {
+	TelemetrySource,
 	ThinkingTelemetryEntry,
 	TelemetryPattern,
 	TelemetryReport,
@@ -21,16 +24,37 @@ const UNDERTHINKING_HIGH_LEVELS = new Set(["off", "minimal", "low"]);
 const UNDERTHINKING_MIN_RETRIES = 2;
 const HIGH_RETRY_RATE_THRESHOLD = 0.3;
 
+/** Event handlers that record thinking telemetry. */
+export interface TelemetryHandlers {
+	/** Reset the per-turn retry flag when a new turn starts. */
+	onTurnStart: () => void;
+	/** Remember an auto-retry so the turn's telemetry entry records it. */
+	onAutoRetryStart: () => void;
+	/** Append the telemetry entry for the finished turn. */
+	onTurnEnd: (event: TurnEndEvent) => void;
+}
+
 /**
- * Create a `turn_end` handler that records thinking telemetry.
+ * Create the event handlers that record thinking telemetry.
  * Only call when `self_improvement` is enabled.
+ *
+ * `turn_end` carries no retry flag, so `auto_retry_start` events are tracked
+ * per turn and folded into the entry when the turn ends.
  */
-export function createTurnEndHandler(
-	pi: ExtensionAPI,
-): (event: TurnEndEvent) => void {
-	return (event: TurnEndEvent): void => {
-		const entry = buildEntry(event, pi.getThinkingLevel());
-		pi.appendEntry(TELEMETRY_CUSTOM_TYPE, entry);
+export function createTelemetryHandlers(pi: ExtensionAPI): TelemetryHandlers {
+	let retryPending = false;
+	return {
+		onTurnStart: (): void => {
+			retryPending = false;
+		},
+		onAutoRetryStart: (): void => {
+			retryPending = true;
+		},
+		onTurnEnd: (event: TurnEndEvent): void => {
+			const entry = buildEntry(event, pi.getThinkingLevel(), retryPending);
+			retryPending = false;
+			pi.appendEntry(TELEMETRY_CUSTOM_TYPE, entry);
+		},
 	};
 }
 
@@ -38,6 +62,7 @@ export function createTurnEndHandler(
 export function buildEntry(
 	event: TurnEndEvent,
 	thinkingLevel: string | undefined,
+	hadRetry = false,
 ): ThinkingTelemetryEntry {
 	const message = event.message as unknown;
 	let model: string | undefined;
@@ -54,7 +79,7 @@ export function buildEntry(
 		provider,
 		toolCalls: event.toolResults.length,
 		toolErrors: countErrors(event),
-		hadRetry: false,
+		hadRetry,
 	};
 }
 
@@ -88,6 +113,112 @@ export function extractTelemetryEntries(
 		}
 	}
 	return entries;
+}
+
+/** Extract telemetry entries from one persisted session journal (JSONL). */
+export function extractTelemetryFromJsonl(text: string): ThinkingTelemetryEntry[] {
+	const entries: ThinkingTelemetryEntry[] = [];
+	if (!text.includes(TELEMETRY_CUSTOM_TYPE)) return entries;
+	for (const line of text.split("\n")) {
+		if (!line.includes(TELEMETRY_CUSTOM_TYPE)) continue;
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(line);
+		} catch {
+			continue; // torn or non-JSON line
+		}
+		if (typeof parsed !== "object" || parsed === null) continue;
+		const record = parsed as { type?: unknown; customType?: unknown; data?: unknown };
+		if (
+			record.type !== "custom" ||
+			record.customType !== TELEMETRY_CUSTOM_TYPE ||
+			typeof record.data !== "object" ||
+			record.data === null
+		) {
+			continue;
+		}
+		entries.push(record.data as ThinkingTelemetryEntry);
+	}
+	return entries;
+}
+
+/** Subdirectories under a project session dir that never hold journals. */
+const SKIPPED_SESSION_DIRS: Record<string, true> = { blobs: true, local: true };
+
+/** List a project's session journals: top-level files plus session subdirs. */
+async function listSessionJournalFiles(dir: string, depth = 0): Promise<string[]> {
+	const files: string[] = [];
+	const entries = (await readdir(dir, { withFileTypes: true }))
+		.sort((a, b) => a.name.localeCompare(b.name));
+	for (const entry of entries) {
+		const fullPath = join(dir, entry.name);
+		if (entry.isFile()) {
+			if (entry.name.endsWith(".jsonl")) files.push(fullPath);
+			continue;
+		}
+		if (!entry.isDirectory() || depth > 0 || SKIPPED_SESSION_DIRS[entry.name] === true) {
+			continue;
+		}
+		try {
+			files.push(...(await listSessionJournalFiles(fullPath, depth + 1)));
+		} catch {
+			// Unreadable nested directory: keep aggregating the remaining sessions.
+		}
+	}
+	return files;
+}
+
+/** Telemetry collected for a retrospective. */
+export interface ProjectTelemetry {
+	/** Entries across stored project sessions plus the live session branch. */
+	entries: ThinkingTelemetryEntry[];
+	/** `current-session` means only the live branch was analyzed (fallback). */
+	source: TelemetrySource;
+}
+
+export interface CollectTelemetryInput {
+	/** Project session directory from `sessionManager.getSessionDir()`. */
+	sessionDir: string | undefined;
+	/** Current session journal file to skip — its live branch is passed instead. */
+	currentSessionFile?: string | undefined;
+	/** Live session branch entries from `sessionManager.getBranch()`. */
+	currentBranch: Array<{ type: string; customType?: string; data?: unknown }>;
+}
+
+/**
+ * Aggregate forge telemetry across the project's stored sessions and the live
+ * session branch. The current session file is skipped because the live branch
+ * already carries its entries; other stored sessions (including subagent
+ * transcripts) are read from disk. Falls back to the current branch when the
+ * project session directory cannot be read.
+ */
+export async function collectProjectTelemetry(
+	input: CollectTelemetryInput,
+): Promise<ProjectTelemetry> {
+	const current = extractTelemetryEntries(input.currentBranch);
+	if (input.sessionDir === undefined || input.sessionDir.length === 0) {
+		return { entries: current, source: "current-session" };
+	}
+	let files: string[];
+	try {
+		files = await listSessionJournalFiles(input.sessionDir);
+	} catch {
+		return { entries: current, source: "current-session" };
+	}
+	const skipPath = input.currentSessionFile === undefined
+		? null
+		: resolve(input.currentSessionFile);
+	const stored: ThinkingTelemetryEntry[] = [];
+	for (const file of files) {
+		if (skipPath !== null && resolve(file) === skipPath) continue;
+		try {
+			stored.push(...extractTelemetryFromJsonl(await readFile(file, "utf8")));
+		} catch {
+			// A journal that vanished mid-scan must not abort aggregation.
+		}
+	}
+	const entries = [...stored, ...current].sort((a, b) => a.ts - b.ts);
+	return { entries, source: "project-sessions" };
 }
 
 /** Analyze telemetry entries and detect patterns. Pure, testable. */

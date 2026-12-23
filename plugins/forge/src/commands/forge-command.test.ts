@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from "bun:test";
-import { isKnownSubcommand, parseArgs, USAGE } from "./forge-command";
+import { extractMilestoneFlag, isKnownSubcommand, parseArgs, USAGE } from "./forge-command";
 import { FORGE_GUIDE } from "./guide";
 import { renderBoard, type BoardRenderer } from "./board-render";
 import type { BoardState } from "../github/board";
@@ -40,6 +40,21 @@ describe("parseArgs", () => {
 		expect(USAGE).toContain("meta");
 		expect(USAGE).not.toContain("promote");
 		expect(isKnownSubcommand("changelog")).toBe(true);
+	});
+});
+
+describe("extractMilestoneFlag", () => {
+	it("accepts both --milestone N and --milestone=N", () => {
+		expect(extractMilestoneFlag(["--milestone", "2"])).toBe(2);
+		expect(extractMilestoneFlag(["--milestone=2"])).toBe(2);
+		expect(extractMilestoneFlag(["--milestone", "1", "--other"])).toBe(1);
+	});
+
+	it("returns undefined for missing or non-numeric values", () => {
+		expect(extractMilestoneFlag([])).toBeUndefined();
+		expect(extractMilestoneFlag(["--milestone"])).toBeUndefined();
+		expect(extractMilestoneFlag(["--milestone=Slice 1"])).toBeUndefined();
+		expect(extractMilestoneFlag(["--milestone", "abc"])).toBeUndefined();
 	});
 });
 

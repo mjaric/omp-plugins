@@ -16,7 +16,7 @@ import { registerForgeCommand } from "./commands/forge-command";
 import { loadConfig } from "./config/forge-config-loader";
 import { registerForgeTools } from "./loop/tools";
 import { recordTaskResults } from "./loop/workers";
-import { createTurnEndHandler } from "./telemetry/telemetry";
+import { createTelemetryHandlers } from "./telemetry/telemetry";
 
 export default function forge(pi: ExtensionAPI): void {
 	// Subagents live in this session's async job tree, so the map is per session.
@@ -52,6 +52,9 @@ function registerTelemetry(pi: ExtensionAPI): void {
 	const enabled = isSelfImprovementEnabled(process.cwd());
 	if (!enabled) return;
 
-	pi.on("turn_end", createTurnEndHandler(pi));
+	const handlers = createTelemetryHandlers(pi);
+	pi.on("turn_start", handlers.onTurnStart);
+	pi.on("auto_retry_start", handlers.onAutoRetryStart);
+	pi.on("turn_end", handlers.onTurnEnd);
 	pi.logger.info("[forge] self-improvement enabled — telemetry active");
 }

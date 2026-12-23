@@ -14,17 +14,18 @@ import type { ForgeGitHubClient } from "../github/client";
 import { getBoardState, type BoardItem } from "../github/board";
 import { getLinkedPr } from "../github/issue";
 import { getCiStatus } from "../github/pr";
+import { matchesMilestone } from "../loop/changelog";
 import { analyzeTelemetry } from "../telemetry/telemetry";
-import type { ThinkingTelemetryEntry } from "../telemetry/types";
+import type { TelemetrySource, ThinkingTelemetryEntry } from "../telemetry/types";
 
 /** Input for retrospect generation. */
 export interface RetrospectInput {
 	/** Optional milestone number to filter by. */
 	milestoneNumber?: number;
-	/** Session branch entries from sessionManager.getBranch(). */
-	sessionBranch: Array<{ type: string; customType?: string; data?: unknown }>;
-	/** Pre-extracted telemetry entries (from sessionBranch). */
+	/** Telemetry entries aggregated across project sessions (plus the live branch). */
 	telemetryEntries: ThinkingTelemetryEntry[];
+	/** Where telemetry came from; `current-session` adds a fallback note. */
+	telemetrySource: TelemetrySource;
 }
 
 /** A single finding from the retrospective. */
@@ -70,25 +71,26 @@ export async function generateRetrospect(
 	const recommendations = buildRecommendations(findings);
 
 	return {
-		summary: buildSummary(doneItems, prData, telemetryReport),
+		summary: buildSummary(doneItems, prData, telemetryReport, input.telemetrySource),
 		findings: findings.map((f) => f.description),
 		recommendations: recommendations.map((r) => r.description),
 	};
 }
 
 /** PR data gathered for retrospective. */
-interface PrData {
+export interface PrData {
 	issueNumber: number;
 	prNumber: number | null;
 	ciStatus: string;
 }
 
-/** Filter board items to Done, optionally by milestone. */
-function filterDoneItems(items: BoardItem[], milestoneNum?: number): BoardItem[] {
+/** Filter board items to Done by canonical role, optionally by milestone number. */
+export function filterDoneItems(items: BoardItem[], milestoneNum?: number): BoardItem[] {
+	const milestoneFilter = milestoneNum === undefined ? undefined : String(milestoneNum);
 	return items.filter((item) => {
-		if (item.status !== "done") return false;
-		if (milestoneNum !== undefined && item.milestone !== null) {
-			return true;
+		if (item.role !== "done") return false;
+		if (milestoneFilter !== undefined && !matchesMilestone(item.milestone, milestoneFilter)) {
+			return false;
 		}
 		return true;
 	});
@@ -225,11 +227,18 @@ export function buildRecommendations(
 }
 
 /** Build a human-readable summary line. */
-function buildSummary(
+export function buildSummary(
 	doneItems: BoardItem[],
 	prData: PrData[],
 	telemetryReport: { totalTurns: number },
+	telemetrySource: TelemetrySource,
 ): string {
 	const prCount = prData.filter((p) => p.prNumber !== null).length;
-	return `${doneItems.length} issues completed, ${prCount} PRs linked, ${telemetryReport.totalTurns} turns of telemetry analyzed.`;
+	const summary = `${doneItems.length} issues completed, ${prCount} PRs linked, ` +
+		`${telemetryReport.totalTurns} turns of telemetry analyzed.`;
+	if (telemetrySource === "current-session") {
+		return `${summary} Telemetry fallback: project session directory unavailable; ` +
+			"analyzed only the current session branch.";
+	}
+	return summary;
 }

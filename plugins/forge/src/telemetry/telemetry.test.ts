@@ -1,8 +1,14 @@
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	analyzeTelemetry,
 	buildEntry,
+	collectProjectTelemetry,
+	createTelemetryHandlers,
 	extractTelemetryEntries,
+	extractTelemetryFromJsonl,
 	formatTelemetryReport,
 } from "./telemetry";
 import { TELEMETRY_CUSTOM_TYPE } from "./types";
@@ -69,6 +75,39 @@ describe("telemetry buildEntry", () => {
 		const entry = buildEntry(event as never, undefined);
 		expect(entry.thinkingLevel).toBeUndefined();
 	});
+
+	it("records whether a retry occurred during the turn", () => {
+		const event = makeTurnEnd(0, 1);
+		expect(buildEntry(event as never, "medium").hadRetry).toBe(false);
+		expect(buildEntry(event as never, "medium", true).hadRetry).toBe(true);
+	});
+});
+
+describe("telemetry createTelemetryHandlers", () => {
+	it("marks only turns that followed an auto_retry_start", () => {
+		const appended: Array<{ type: string; data: unknown }> = [];
+		const pi = {
+			getThinkingLevel: () => "medium",
+			appendEntry: (type: string, data: unknown) => {
+				appended.push({ type, data });
+			},
+		};
+		const handlers = createTelemetryHandlers(pi as never);
+
+		handlers.onTurnStart();
+		handlers.onTurnEnd(makeTurnEnd(0, 1) as never);
+
+		handlers.onTurnStart();
+		handlers.onAutoRetryStart();
+		handlers.onTurnEnd(makeTurnEnd(1, 2) as never);
+
+		handlers.onTurnStart();
+		handlers.onTurnEnd(makeTurnEnd(2, 1) as never);
+
+		const entries = appended.map((entry) => entry.data as ThinkingTelemetryEntry);
+		expect(appended.every((entry) => entry.type === TELEMETRY_CUSTOM_TYPE)).toBe(true);
+		expect(entries.map((entry) => entry.hadRetry)).toEqual([false, true, false]);
+	});
 });
 
 describe("telemetry extractTelemetryEntries", () => {
@@ -91,6 +130,93 @@ describe("telemetry extractTelemetryEntries", () => {
 			{ type: "message" },
 		];
 		expect(extractTelemetryEntries(branch)).toHaveLength(0);
+	});
+});
+
+describe("telemetry extractTelemetryFromJsonl", () => {
+	it("extracts custom telemetry entries and ignores other lines", () => {
+		const lines = [
+			JSON.stringify({ type: "session", id: "s1", cwd: "/tmp" }),
+			JSON.stringify({ type: "custom", customType: TELEMETRY_CUSTOM_TYPE, data: { turnIndex: 7, ts: 7 } }),
+			JSON.stringify({ type: "custom", customType: "other.extension", data: { turnIndex: 8 } }),
+			"not json at all",
+			JSON.stringify({ type: "message", message: { role: "user" } }),
+		];
+		const entries = extractTelemetryFromJsonl(lines.join("\n"));
+		expect(entries).toHaveLength(1);
+		expect(entries[0]?.turnIndex).toBe(7);
+	});
+});
+
+describe("telemetry collectProjectTelemetry", () => {
+	function writeSession(dir: string, name: string, turnIndexes: number[]): string {
+		const path = join(dir, name);
+		const lines = [
+			JSON.stringify({ type: "session", id: name, cwd: "/tmp/project" }),
+			...turnIndexes.map((turnIndex) => JSON.stringify({
+				type: "custom",
+				customType: TELEMETRY_CUSTOM_TYPE,
+				data: { ts: turnIndex + 1, turnIndex, thinkingLevel: "medium", toolCalls: 1, toolErrors: 0, hadRetry: false },
+			})),
+		];
+		writeFileSync(path, lines.join("\n"));
+		return path;
+	}
+
+	it("aggregates stored sessions, subagent journals, and the live branch without double-counting", async () => {
+		const root = mkdtempSync(join(tmpdir(), "forge-telemetry-"));
+		try {
+			const sessionDir = join(root, "sessions");
+			mkdirSync(sessionDir);
+			writeSession(sessionDir, "session-a.jsonl", [0, 1]);
+			writeSession(sessionDir, "session-b.jsonl", [10]);
+			const nested = join(sessionDir, "session-a");
+			mkdirSync(nested);
+			writeSession(nested, "Worker.jsonl", [20]);
+			writeFileSync(join(nested, "changes.jsonl"), JSON.stringify({ type: "change" }));
+			const currentFile = writeSession(sessionDir, "current.jsonl", [99]);
+
+			const currentBranch = [{
+				type: "custom",
+				customType: TELEMETRY_CUSTOM_TYPE,
+				data: { ts: 100, turnIndex: 30, thinkingLevel: "medium", toolCalls: 1, toolErrors: 0, hadRetry: false },
+			}];
+
+			const result = await collectProjectTelemetry({
+				sessionDir,
+				currentSessionFile: currentFile,
+				currentBranch,
+			});
+
+			expect(result.source).toBe("project-sessions");
+			expect(result.entries).toHaveLength(5);
+			expect(result.entries.map((entry) => entry.turnIndex)).toEqual([0, 1, 10, 20, 30]);
+			expect(result.entries.some((entry) => entry.turnIndex === 99)).toBe(false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("falls back to the current branch when the session directory is unavailable", async () => {
+		const currentBranch = [{
+			type: "custom",
+			customType: TELEMETRY_CUSTOM_TYPE,
+			data: { ts: 1, turnIndex: 0, thinkingLevel: "medium", toolCalls: 1, toolErrors: 0, hadRetry: false },
+		}];
+
+		const missing = await collectProjectTelemetry({
+			sessionDir: join(tmpdir(), "forge-telemetry-does-not-exist-xyz"),
+			currentBranch,
+		});
+		expect(missing.source).toBe("current-session");
+		expect(missing.entries).toHaveLength(1);
+
+		const unresolved = await collectProjectTelemetry({
+			sessionDir: undefined,
+			currentBranch,
+		});
+		expect(unresolved.source).toBe("current-session");
+		expect(unresolved.entries).toHaveLength(1);
 	});
 });
 
